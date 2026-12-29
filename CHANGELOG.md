@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.13.0](https://github.com/DamianoCode/claude-widget/compare/v1.12.1...v1.13.0) (2026-12-29)
+
+
+### Nowe funkcje
+
+* odpowiadanie czatom Orca prosto z widżetu ([14d281b](https://github.com/DamianoCode/claude-widget/commit/14d281bd16b8b8243716ca4a78fd3895d35b6167))
+* odpowiadanie czatom Orca prosto z widżetu ([297f786](https://github.com/DamianoCode/claude-widget/commit/297f786e72ce0e4198526b89adfd565f2e2ec6f6))
+
+
+### Poprawki
+
+* czerwone tylko, gdy sesja naprawdę czeka; sesje bez dostępu ([6b57a69](https://github.com/DamianoCode/claude-widget/commit/6b57a69efd5000dafa5c0c0dceae093a4546c632))
+* czerwone tylko, gdy sesja naprawdę czeka; sesje bez dostępu ([00f506b](https://github.com/DamianoCode/claude-widget/commit/00f506bfd57a3d30d3cd2610deb7138a2903ee65))
+
 ## [1.12.1](https://github.com/DamianoCode/claude-widget/compare/v1.12.0...v1.12.1) (2026-11-23)
 
 
