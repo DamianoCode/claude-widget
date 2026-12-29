@@ -65,6 +65,21 @@ public sealed record WidgetConfig
     /// <summary>Paski limitów: <c>used</c> (ile zużyto, domyślnie) albo <c>left</c> (ile zostało).</summary>
     public string? LimitDisplay { get; init; }
 
+    /// <summary>Odpowiadanie czatom Orca z panelu; brak wpisu = włączone.</summary>
+    public bool? Replies { get; init; }
+
+    /// <summary>Klik w czat z nowym wynikiem: <c>reply</c> (rozwija odpowiedź, domyślnie) albo <c>open</c> (otwiera Orkę).</summary>
+    public string? ReplyClick { get; init; }
+
+    /// <summary>Czym wysyła się odpowiedź: <c>enter</c> (domyślnie) albo <c>ctrlEnter</c>.</summary>
+    public string? ReplySend { get; init; }
+
+    [JsonIgnore] public bool RepliesOn => Replies ?? true;
+
+    [JsonIgnore] public bool ClickOpensReply => RepliesOn && !ReplyOptions.Is(ReplyClick, ReplyOptions.Open);
+
+    [JsonIgnore] public bool SendsWithCtrlEnter => ReplyOptions.Is(ReplySend, ReplyOptions.CtrlEnter);
+
     [JsonIgnore] public LimitDisplayMode LimitMode => Limits.LimitDisplay.Parse(LimitDisplay);
 
     [JsonIgnore] public DockEdge DockEdge => Docking.Parse(Dock);
@@ -87,6 +102,17 @@ public sealed record WidgetConfig
 
     /// <summary>Te same ustawienia bez położenia i rozmiaru okna — do porównania po ręcznej zmianie pliku.</summary>
     public WidgetConfig WithoutPlacement() => this with { Left = null, Top = null, Size = null, Dock = null, DockAnchor = null };
+}
+
+/// <summary>Wartości ustawień odpowiadania; nieznana znaczy to samo co domyślna.</summary>
+public static class ReplyOptions
+{
+    public const string Reply = "reply";
+    public const string Open = "open";
+    public const string Enter = "enter";
+    public const string CtrlEnter = "ctrlEnter";
+
+    internal static bool Is(string? value, string option) => string.Equals(value?.Trim(), option, StringComparison.OrdinalIgnoreCase);
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true,

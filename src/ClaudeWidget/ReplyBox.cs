@@ -19,6 +19,7 @@ public sealed class ReplyBox
     private readonly TextBlock _last = new() { FontSize = 12.5, LineHeight = 18.5, Foreground = Brushes.Brush("#DCDCDC"), TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { FontSize = 12, Foreground = Brushes.Brush("#FF9B92"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
     private readonly TextBlock _placeholder = new() { Text = "Odpowiedz…", FontSize = 13, Foreground = Brushes.Brush("#9A9A9A"), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+    private readonly TextBlock _hint = new() { Text = "Enter wysyła · Esc zwija", FontSize = 11, Foreground = Brushes.Brush("#A6A6A6") };
     private readonly Border _send;
     private readonly TextBlock _arrow = new() { Text = "\uE74A", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox _input = new()
@@ -70,7 +71,7 @@ public sealed class ReplyBox
         _input.CaretIndex = draft.Length;
         System.Windows.Automation.AutomationProperties.SetName(_input, "Odpowiedź");
 
-        _send = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), Child = _arrow, VerticalAlignment = VerticalAlignment.Bottom, ToolTip = "Wyślij (Enter)" };
+        _send = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), Child = _arrow, VerticalAlignment = VerticalAlignment.Bottom, ToolTip = "Wyślij" };
         _send.MouseLeftButtonUp += (_, e) => { e.Handled = true; Submit(); };
 
         void Submit()
@@ -82,7 +83,9 @@ public sealed class ReplyBox
         _input.TextChanged += (_, _) => { SetError(null); UpdateSend(); };
         _input.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+            var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+            var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            if (e.Key == Key.Enter && (SendsWithCtrlEnter ? ctrl : !shift))
             {
                 e.Handled = true;
                 Submit();
@@ -110,7 +113,7 @@ public sealed class ReplyBox
         var open = new TextBlock { Text = "Otwórz w Orce", FontSize = 11, Foreground = Brushes.Brush("#D0D0D0"), TextDecorations = TextDecorations.Underline, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Right, Background = System.Windows.Media.Brushes.Transparent };
         open.MouseLeftButtonUp += (_, e) => { e.Handled = true; openInOrca(); };
         var foot = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-        foot.Children.Add(new TextBlock { Text = "Enter wysyła · Esc zwija", FontSize = 11, Foreground = Brushes.Brush("#A6A6A6") });
+        foot.Children.Add(_hint);
         foot.Children.Add(open);
 
         var body = new StackPanel { Margin = new Thickness(10, 0, 10, 10) };
@@ -132,6 +135,17 @@ public sealed class ReplyBox
     }
 
     public string SessionId { get; }
+
+    /// <summary>Wysyła Ctrl+Enter, a sam Enter dodaje linię; bez tego odwrotnie, a linię dodaje Shift+Enter.</summary>
+    public bool SendsWithCtrlEnter
+    {
+        get;
+        set
+        {
+            field = value;
+            _hint.Text = value ? "Ctrl+Enter wysyła · Esc zwija" : "Enter wysyła · Esc zwija";
+        }
+    }
 
     public Border Root { get; }
 
