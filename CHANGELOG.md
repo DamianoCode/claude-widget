@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.15.0](https://github.com/DamianoCode/claude-widget/compare/v1.14.0...v1.15.0) (2026-12-29)
+
+
+### Nowe funkcje
+
+* odpowiadanie na pytania Claude z widżetu i podpowiedzi ([28a101c](https://github.com/DamianoCode/claude-widget/commit/28a101c38e523fea56f0608330f4e029b8b59fe5))
+* odpowiadanie na pytania Claude z widżetu i podpowiedzi ([75d3319](https://github.com/DamianoCode/claude-widget/commit/75d331958d277f415dda7324f78fbec69fc389f2))
+
 ## [1.14.0](https://github.com/DamianoCode/claude-widget/compare/v1.13.0...v1.14.0) (2026-12-29)
 
 
