@@ -18,7 +18,8 @@ namespace ClaudeWidget.Core.Hook;
 public static partial class HookEngine
 {
     private const int DetailMax = 40;
-    private const int QuestionMax = 70;
+    // Panel pokazuje całe pytanie; karta i menu ucinają je same.
+    private const int QuestionMax = 300;
     private const int SummaryMax = 160;
 
     // Monitor potrafi obserwować coś bez końca (np. `tail -f`), więc nie liczy się jako praca,

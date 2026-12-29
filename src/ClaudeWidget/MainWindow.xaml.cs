@@ -38,7 +38,7 @@ public partial class MainWindow : Window, ISettingsHost
     /// <summary>Szerokość części wyspy ze stanem i limitami (patrz MainWindow.xaml).</summary>
     public const double IslandExtraWidth = 394;
     private const double PanelMargin = 16;
-    private const string PanelHintBase = "Kliknij sesję, aby przejść do jej terminala. Kliknij sygnalizator, aby przypiąć panel.";
+    private const string PanelHintBase = "Kliknij sesję, aby do niej przejść, a zielony czat z Orki, aby odpowiedzieć. Kliknij sygnalizator, aby przypiąć panel.";
     private const int AgentsIdleSeconds = 20;
     private const int AgentsWorkingSeconds = 8;
     private const string IdleBorder = "#47FFFFFF";
@@ -142,7 +142,7 @@ public partial class MainWindow : Window, ISettingsHost
         _vsCode = VsCodeBridge.For(_paths, IsProcessAlive);
         _notifier = new SessionNotifier(_paths, _updates.IsInstalled, message => WidgetLog.Write(_paths, message), OnNotificationActivated);
 
-        _rowActions = new SessionRowActions(OnSessionRowClicked, HideSession, EndSession, open => _rowMenuOpen = open);
+        _rowActions = new SessionRowActions(OnRowClicked, ExpandReply, HideSession, EndSession, open => _rowMenuOpen = open);
 
         InitializeComponent();
         Pet.Child = _pet.Root;
@@ -203,7 +203,7 @@ public partial class MainWindow : Window, ISettingsHost
     private void UpdateView()
     {
         var nowMs = NowMs();
-        _sessions = _aggregator.GetSessions(nowMs, _agentsSnapshot, _orcaLabels, _orcaPresence.Missing);
+        _sessions = ApplySentReplies(_aggregator.GetSessions(nowMs, _agentsSnapshot, _orcaLabels, _orcaPresence.Missing), nowMs);
         // Świeża prośba o zgodę: czy ktoś naprawdę czeka, rozstrzyga lista agentów — od razu, nie za parę sekund.
         if (_aggregator.NeedsConfirmation) _ = Safely2("lista sesji", RunAgentsTickAsync);
         AnnounceChanges(nowMs);
@@ -306,18 +306,14 @@ public partial class MainWindow : Window, ISettingsHost
         // Wiersze buduje się od nowa tylko, gdy zmieni się to, co pokazują — inaczej podświetlenie
         // pod kursorem migałoby co sekundę.
         var signature = string.Join('\n', sessions.Select(s =>
-            $"{s.Id}|{s.Kind}|{SessionFormatting.GetSessionMeta(s, nowMs)}|{s.Name}|{s.ContextPct:0}|{s.ContextPct >= 80}|{s.ContextEstimated}|{SessionFormatting.GetContextNote(s)}|{s.Summary}"));
+            $"{s.Id}|{s.Kind}|{SessionFormatting.GetSessionMeta(s, nowMs)}|{s.Name}|{s.ContextPct:0}|{s.ContextPct >= 80}|{s.ContextEstimated}|{SessionFormatting.GetContextNote(s)}|{s.Summary}|{s.IsOrcaChat}|{s.Sent}|{s.SentQueued}"));
         if (signature != _panelSignature)
         {
             _panelSignature = signature;
-            SessionList.Children.Clear();
+            RebuildRows(sessions, nowMs);
             if (sessions.Count == 0)
             {
                 SessionList.Children.Add(new TextBlock { Text = "Brak otwartych sesji", FontSize = 12, Foreground = Brushes.Brush("#A6A6A6") });
-            }
-            foreach (var session in sessions)
-            {
-                SessionList.Children.Add(SessionRowFactory.Create(session, nowMs, _rowStyle, _waitingRowStyle, _rowActions));
             }
         }
         _panelLimits.Update(limitRows, _config.LimitMode);
@@ -779,7 +775,7 @@ public partial class MainWindow : Window, ISettingsHost
             if (_hotkey.Registered)
             {
                 _hotkey.Pressed += async () => await Safely2("skrót", InvokeJumpAsync);
-                PanelHint.Text = $"Kliknij sesję, aby przejść do jej terminala; {label} przenosi do tej, która czeka najdłużej. Kliknij sygnalizator, aby przypiąć panel.";
+                PanelHint.Text = $"Kliknij sesję, aby do niej przejść, a zielony czat z Orki, aby odpowiedzieć. {label} przenosi do tej, która czeka najdłużej. Kliknij sygnalizator, aby przypiąć panel.";
             }
             else
             {
@@ -1262,6 +1258,8 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void ClosePanel(bool collapseIsland = true)
     {
+        if (_reply is { } reply) KeepDraft(reply);
+        _reply = null;
         _pinned = false;
         PanelBody.BorderBrush = Brushes.Brush("#14FFFFFF");
         Panel.IsOpen = false;
@@ -1525,7 +1523,7 @@ public partial class MainWindow : Window, ISettingsHost
         };
         _hoverTimer.Tick += (_, _) =>
         {
-            if (!_pinned && !_rowMenuOpen && !ActiveCard.IsMouseOver && !PanelBody.IsMouseOver) ClosePanel();
+            if (!_pinned && !_rowMenuOpen && _reply is null && !ActiveCard.IsMouseOver && !PanelBody.IsMouseOver) ClosePanel();
         };
 
         _refreshTimer.Tick += (_, _) =>
@@ -1536,6 +1534,7 @@ public partial class MainWindow : Window, ISettingsHost
             Safely("wyciszenie", () => ExpireMute(NowMs()));
         };
         _configDebounce.Tick += (_, _) => { _configDebounce.Stop(); Safely("ustawienia z pliku", ReloadConfig); };
+        Deactivated += OnWindowDeactivated;
         MouseEnter += (_, _) => UpdateOpacity();
         MouseLeave += (_, _) => UpdateOpacity();
         _agentsTimer.Tick += async (_, _) => await Task.WhenAll(
