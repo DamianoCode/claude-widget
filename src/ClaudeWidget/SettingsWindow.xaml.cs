@@ -31,7 +31,7 @@ public interface ISettingsHost
 }
 
 /// <summary>
-/// Okno ustawień: dźwięki (wybór pliku, głośność, powtórzenia), powiadomienia i wyciszenie, skrót,
+/// Okno ustawień w zakładkach: dźwięki (wybór pliku, głośność, powtórzenia), powiadomienia i wyciszenie, odpowiadanie, skrót,
 /// krycie i chowanie przy pełnym ekranie. Zmiany z menu albo z ręcznie poprawionego pliku
 /// przychodzą przez <see cref="Refresh"/>.
 /// </summary>
@@ -57,6 +57,10 @@ public partial class SettingsWindow : Window
             PetSkinCombo.Items.Add(Item(label, key));
         LimitModeCombo.Items.Add(Item("ile zużyto", LimitDisplay.UsedKey));
         LimitModeCombo.Items.Add(Item("ile zostało", LimitDisplay.LeftKey));
+        ReplyClickCombo.Items.Add(Item("Rozwija odpowiedź", ReplyOptions.Reply));
+        ReplyClickCombo.Items.Add(Item("Otwiera Orkę", ReplyOptions.Open));
+        ReplySendCombo.Items.Add(Item("Enter", ReplyOptions.Enter));
+        ReplySendCombo.Items.Add(Item("Ctrl+Enter", ReplyOptions.CtrlEnter));
         foreach (var (duration, label) in MuteOptions.All)
         {
             var button = new Button { Content = label };
@@ -99,6 +103,15 @@ public partial class SettingsWindow : Window
                 .First(item => (string)item.Tag == config.PetSkinKey);
             LimitModeCombo.SelectedItem = LimitModeCombo.Items.OfType<ComboBoxItem>()
                 .First(item => (string)item.Tag == LimitDisplay.Key(config.LimitMode));
+            RepliesCheck.IsChecked = config.RepliesOn;
+            // Przy wyłączonym odpowiadaniu wybór zostaje widoczny, żeby było wiadomo, co wróci po włączeniu.
+            var opens = (config with { Replies = true }).ClickOpensReply;
+            ReplyClickCombo.SelectedIndex = opens ? 0 : 1;
+            ReplySendCombo.SelectedIndex = config.SendsWithCtrlEnter ? 1 : 0;
+            ReplyClickCombo.IsEnabled = ReplySendCombo.IsEnabled = config.RepliesOn;
+            ReplyNote.Text = !config.RepliesOn ? "Widżet tylko pokazuje sesje. Klik zawsze przenosi do Orki."
+                : (opens ? "Do Orki przeniesie Cię „Otwórz w Orce” w rozwinięciu." : "Odpowiesz z menu pod prawym przyciskiem myszy.")
+                    + (config.SendsWithCtrlEnter ? " Enter dodaje nową linię." : " Shift+Enter dodaje nową linię.");
         }
         finally
         {
@@ -111,6 +124,15 @@ public partial class SettingsWindow : Window
         SoundsCheck.Click += (_, _) => _host.UpdateConfig(c => c with { Sounds = SoundsCheck.IsChecked == true });
         NotificationsCheck.Click += (_, _) => _host.UpdateConfig(c => c with { Notifications = NotificationsCheck.IsChecked == true });
         FullscreenCheck.Click += (_, _) => _host.UpdateConfig(c => c with { HideOnFullscreen = FullscreenCheck.IsChecked == true });
+        RepliesCheck.Click += (_, _) => Change(c => c with { Replies = RepliesCheck.IsChecked == true }, refresh: true);
+        ReplyClickCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_loading && ReplyClickCombo.SelectedItem is ComboBoxItem { Tag: string key }) Change(c => c with { ReplyClick = key }, refresh: true);
+        };
+        ReplySendCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_loading && ReplySendCombo.SelectedItem is ComboBoxItem { Tag: string key }) Change(c => c with { ReplySend = key }, refresh: true);
+        };
         LimitModeCombo.SelectionChanged += (_, _) =>
         {
             if (!_loading && LimitModeCombo.SelectedItem is ComboBoxItem { Tag: string key })

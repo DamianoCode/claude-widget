@@ -38,7 +38,6 @@ public partial class MainWindow : Window, ISettingsHost
     /// <summary>Szerokość części wyspy ze stanem i limitami (patrz MainWindow.xaml).</summary>
     public const double IslandExtraWidth = 394;
     private const double PanelMargin = 16;
-    private const string PanelHintBase = "Kliknij sesję, aby do niej przejść, a zielony czat z Orki, aby odpowiedzieć. Kliknij sygnalizator, aby przypiąć panel.";
     private const int AgentsIdleSeconds = 20;
     private const int AgentsWorkingSeconds = 8;
     private const string IdleBorder = "#47FFFFFF";
@@ -142,7 +141,11 @@ public partial class MainWindow : Window, ISettingsHost
         _vsCode = VsCodeBridge.For(_paths, IsProcessAlive);
         _notifier = new SessionNotifier(_paths, _updates.IsInstalled, message => WidgetLog.Write(_paths, message), OnNotificationActivated);
 
-        _rowActions = new SessionRowActions(OnRowClicked, ExpandReply, HideSession, EndSession, open => _rowMenuOpen = open);
+        _rowActions = new SessionRowActions(OnRowClicked, ExpandReply, HideSession, EndSession, open => _rowMenuOpen = open)
+        {
+            CanReply = CanReply,
+            ClickReplies = ClickReplies,
+        };
 
         InitializeComponent();
         Pet.Child = _pet.Root;
@@ -707,6 +710,8 @@ public partial class MainWindow : Window, ISettingsHost
         if (config.IsMuted(NowMs())) _notifier.ClearAll();
         _soundsItem.IsChecked = _traySounds.Checked = config.SoundsOn;
         _notificationsItem.IsChecked = _trayNotifications.Checked = config.NotificationsOn;
+        ApplyReplyConfig(config);
+        UpdatePanelHint();
         UpdateMuteMenu();
         UpdateOpacity();
         if (_hwnd != IntPtr.Zero && config.HotkeyText != _registeredHotkey) RegisterHotkey();
@@ -749,6 +754,15 @@ public partial class MainWindow : Window, ISettingsHost
     // Pod kursorem i z otwartym panelem karta jest zawsze w pełni widoczna.
     private void UpdateOpacity() => Opacity = IsMouseOver || Panel.IsOpen ? 1 : _config.OpacityPercent / 100.0;
 
+    private void UpdatePanelHint()
+    {
+        var click = _config.ClickOpensReply
+            ? "Kliknij sesję, aby do niej przejść, a zielony czat z Orki, aby odpowiedzieć."
+            : "Kliknij sesję, aby do niej przejść.";
+        var jump = _hotkey is { Registered: true } ? $" {_registeredHotkey} przenosi do tej, która czeka najdłużej." : "";
+        PanelHint.Text = $"{click}{jump} Kliknij sygnalizator, aby przypiąć panel.";
+    }
+
     private void RegisterHotkey()
     {
         _hotkey?.Dispose();
@@ -756,7 +770,7 @@ public partial class MainWindow : Window, ISettingsHost
         var text = _config.HotkeyText;
         _registeredHotkey = text;
         _hotkeyProblem = "";
-        PanelHint.Text = PanelHintBase;
+        UpdatePanelHint();
         if (text.Length == 0)
         {
             _hotkeyProblem = "Skrót jest wyłączony.";
@@ -775,7 +789,7 @@ public partial class MainWindow : Window, ISettingsHost
             if (_hotkey.Registered)
             {
                 _hotkey.Pressed += async () => await Safely2("skrót", InvokeJumpAsync);
-                PanelHint.Text = $"Kliknij sesję, aby do niej przejść, a zielony czat z Orki, aby odpowiedzieć. {label} przenosi do tej, która czeka najdłużej. Kliknij sygnalizator, aby przypiąć panel.";
+                UpdatePanelHint();
             }
             else
             {

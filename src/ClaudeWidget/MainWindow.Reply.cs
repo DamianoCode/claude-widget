@@ -2,6 +2,7 @@ using System.Windows;
 using ClaudeWidget.Core;
 using ClaudeWidget.Core.Ide;
 using ClaudeWidget.Core.Sessions;
+using ClaudeWidget.Core.Settings;
 
 namespace ClaudeWidget;
 
@@ -35,11 +36,31 @@ public partial class MainWindow
         return SessionAggregator.Sort(shown);
     }
 
+    private bool CanReply(SessionInfo session) =>
+        _config.RepliesOn && session is { IsOrcaChat: true, Kind: SessionKinds.New or SessionKinds.Idle or SessionKinds.Working };
+
+    private bool ClickReplies(SessionInfo session) => _config.ClickOpensReply && session.Kind == SessionKinds.New && CanReply(session);
+
+    // Po zmianie ustawień wiersze i otwarte pole od razu robią to, co wybrano.
+    private void ApplyReplyConfig(WidgetConfig config)
+    {
+        if (_reply is { } reply)
+        {
+            if (config.RepliesOn) reply.SendsWithCtrlEnter = config.SendsWithCtrlEnter;
+            else
+            {
+                KeepDraft(reply);
+                _reply = null;
+            }
+        }
+        _panelSignature = "";
+    }
+
     // Klik w zielony czat rozwija odpowiedź; każda inna sesja dalej przenosi do swojego okna.
     private void OnRowClicked(SessionInfo session)
     {
         if (_reply?.SessionId == session.Id) CollapseReply();
-        else if (session is { Kind: SessionKinds.New, IsOrcaChat: true }) ExpandReply(session);
+        else if (ClickReplies(session)) ExpandReply(session);
         else OnSessionRowClicked(session);
     }
 
@@ -52,7 +73,10 @@ public partial class MainWindow
             session.Summary.Length > 0 ? session.Summary : "Wczytuję ostatnią odpowiedź…",
             text => _ = Safely2("wysyłanie odpowiedzi", () => SendReplyAsync(session, text)),
             CollapseReply,
-            () => OnSessionRowClicked(session));
+            () => OnSessionRowClicked(session))
+        {
+            SendsWithCtrlEnter = _config.SendsWithCtrlEnter,
+        };
         _reply = reply;
         _panelSignature = "";
         UpdateView();

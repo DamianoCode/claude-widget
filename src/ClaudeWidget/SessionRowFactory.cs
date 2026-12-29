@@ -8,7 +8,14 @@ using ClaudeWidget.Core.Sessions;
 namespace ClaudeWidget;
 
 /// <summary>Co da się zrobić z wierszem sesji; <see cref="MenuOpen"/> — otwarto albo zamknięto jego menu.</summary>
-public sealed record SessionRowActions(Action<SessionInfo> Open, Action<SessionInfo> Reply, Action<SessionInfo> Hide, Action<SessionInfo> End, Action<bool> MenuOpen);
+public sealed record SessionRowActions(Action<SessionInfo> Open, Action<SessionInfo> Reply, Action<SessionInfo> Hide, Action<SessionInfo> End, Action<bool> MenuOpen)
+{
+    /// <summary>Czy do sesji można napisać z widżetu.</summary>
+    public required Func<SessionInfo, bool> CanReply { get; init; }
+
+    /// <summary>Czy klik rozwija odpowiedź, zamiast przenosić do okna sesji.</summary>
+    public required Func<SessionInfo, bool> ClickReplies { get; init; }
+}
 
 /// <summary>Buduje wiersz sesji w panelu: kropka, nazwa, opis, podgląd wyniku, pasek kontekstu. Port New-SessionRow.</summary>
 public static class SessionRowFactory
@@ -31,7 +38,7 @@ public static class SessionRowFactory
                     ? $"{SessionFormatting.GetDetail(session, nowMs)}\n\nKliknij, aby przejść do terminala tej sesji."
                     : "Kliknij, aby przejść do terminala tej sesji.",
         };
-        if (session is { Kind: SessionKinds.New, IsOrcaChat: true }) row.ToolTip = expanded ? null : "Kliknij, aby przeczytać i odpowiedzieć.";
+        if (actions.ClickReplies(session)) row.ToolTip = expanded ? null : "Kliknij, aby przeczytać i odpowiedzieć.";
         // Rozwinięty wiersz jest nagłówkiem większego pola, które ma już swoje tło.
         if (expanded) row.Background = System.Windows.Media.Brushes.Transparent;
         if (lost) row.Cursor = System.Windows.Input.Cursors.Arrow;
@@ -43,7 +50,7 @@ public static class SessionRowFactory
         var hide = new MenuItem { Header = "Ukryj, aż coś się w niej wydarzy" };
         hide.Click += (_, _) => actions.Hide(session);
         row.ContextMenu = new ContextMenu();
-        if (session.IsOrcaChat && !expanded && session.Kind is SessionKinds.New or SessionKinds.Idle or SessionKinds.Working)
+        if (!expanded && actions.CanReply(session))
         {
             var reply = new MenuItem { Header = "Odpowiedz…" };
             reply.Click += (_, _) => actions.Reply(session);

@@ -135,13 +135,15 @@ do jutra — potem wracają same.
 
 ### Ustawienia
 
-„Ustawienia…” w obu menu otwiera okno, w którym każda zmiana działa od razu:
+„Ustawienia…” w obu menu otwiera okno z zakładkami, w którym każda zmiana działa od razu:
 
 - **dźwięk „czeka” i „nowy wynik”** osobno: wbudowany, cisza, dźwięk systemowy Windows albo
   własny plik (WAV, MP3, WMA, M4A); wybrany dźwięk gra na próbę, ▶ odtwarza go ponownie,
 - **głośność** dźwięków,
 - **powtórzenia** — jak często seria próśb o zgodę w jednej sesji może grać dźwięk (domyślnie raz na 15 s),
 - **wyciszenie** na czas,
+- **odpowiadanie** czatom Orca — czy w ogóle, czy klik w nowy wynik rozwija odpowiedź, czy otwiera Orkę,
+  i czy wysyła Enter, czy Ctrl+Enter,
 - **skrót klawiszowy** — kliknij pole i naciśnij nową kombinację (Ctrl/Alt/Shift/Win + litera,
   cyfra albo F1–F24); „Wyłącz” go wyłącza, a gdy skrót zajmuje inny program, okno o tym mówi.
   Na polskiej klawiaturze Ctrl+Alt z A, C, E, L, N, O, S, X, Z to polskie litery (AltGr) — takich lepiej nie używać,
@@ -163,12 +165,15 @@ też poprawić ręcznie — widżet wczytuje zmiany na bieżąco:
   "hotkey": "Ctrl+Alt+K",
   "opacity": 80,
   "hideOnFullscreen": true,
-  "limitDisplay": "left"
+  "limitDisplay": "left",
+  "replies": true,
+  "replyClick": "open",
+  "replySend": "ctrlEnter"
 }
 ```
 
 `soundWaiting` / `soundDone` przyjmują `builtin`, `none` albo ścieżkę do pliku; `hotkey` pusty
-(`""`) wyłącza skrót; `limitDisplay` to `used` (zużyte) albo `left` (zostało). Bez wybranego dźwięku nadal działa dawny sposób: pliki `need.wav` (czeka)
+(`""`) wyłącza skrót; `limitDisplay` to `used` (zużyte) albo `left` (zostało); `replies` włącza odpowiadanie, `replyClick` to `reply` albo `open`, a `replySend` — `enter` albo `ctrlEnter`. Bez wybranego dźwięku nadal działa dawny sposób: pliki `need.wav` (czeka)
 i `done.wav` (nowy wynik) w `~\.claude\widget\sounds` zastępują wbudowane. Wybrany plik, którego
 już nie ma, ustępuje wbudowanemu.
 
@@ -197,7 +202,7 @@ nowy wynik), a w panelu nazywają się tak jak w Orca: tytuł czatu, pod nim naz
 - czat Orca: Orca pokazuje workspace czatu. Konkretnej karty czatu CLI Orca jeszcze nie umie wybrać.
 
 **Odpowiadanie bez przełączania okien.** Kliknięcie czatu Orca z nowym wynikiem rozwija w panelu
-ostatnią odpowiedź Claude i pole na Twoją. **Enter** wysyła, **Shift+Enter** dodaje linię, **Esc** zwija
+ostatnią odpowiedź Claude i pole na Twoją. **Enter** wysyła (w ustawieniach możesz wybrać Ctrl+Enter), **Shift+Enter** dodaje linię, **Esc** zwija
 (niewysłany tekst czeka do zamknięcia widżetu), a „Otwórz w Orce” przenosi do Orki. Do czatu, który
 pracuje albo stoi, napiszesz z menu pod prawym przyciskiem myszy („Odpowiedz…”); wiadomość do
 pracującego czeka w kolejce za bieżącą turą. Gdy nie wiadomo, czy wiadomość doszła, widżet mówi to
