@@ -54,7 +54,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="TabControl">
-            <Grid Height="330">
+            <Grid Height="380">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="136"/>
                 <ColumnDefinition Width="*"/>
@@ -122,12 +122,16 @@
       <TabItem Header="Odpowiadanie">
         <StackPanel>
           <TextBlock Text="Odpowiadanie" Style="{StaticResource Section}"/>
+          <CheckBox x:Name="QuestionsCheck" Content="Odpowiadaj na pytania Claude z widżetu"/>
           <CheckBox x:Name="RepliesCheck" Content="Odpowiadaj czatom Orca z widżetu"/>
           <TextBlock Text="Klik w czat z nowym wynikiem" Margin="0,10,0,0"/>
           <ComboBox x:Name="ReplyClickCombo" AutomationProperties.Name="Klik w czat z nowym wynikiem"/>
           <TextBlock Text="Wysyłanie" Margin="0,8,0,0"/>
           <ComboBox x:Name="ReplySendCombo" AutomationProperties.Name="Wysyłanie"/>
           <TextBlock x:Name="ReplyNote" Style="{StaticResource Note}" Margin="0,8,0,0"/>
+          <TextBlock Text="Podpowiedzi nad polem, każda w osobnej linii" Margin="0,6,0,0"/>
+          <TextBox x:Name="HintsBox" AutomationProperties.Name="Podpowiedzi" AcceptsReturn="True" Height="68" MaxLength="400"
+                   VerticalScrollBarVisibility="Auto" Padding="4,2" Margin="0,3,0,0"/>
         </StackPanel>
       </TabItem>
       <TabItem Header="Po powrocie">

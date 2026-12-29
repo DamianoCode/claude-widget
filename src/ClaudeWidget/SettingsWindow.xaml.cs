@@ -107,6 +107,10 @@ public partial class SettingsWindow : Window
             AwayCombo.IsEnabled = config.AwaySummaryOn;
             FillAway(config.AwayIdleMinutes ?? 0);
             RepliesCheck.IsChecked = config.RepliesOn;
+            QuestionsCheck.IsChecked = config.QuestionsOn;
+            HintsBox.IsEnabled = config.RepliesOn;
+            // W trakcie pisania pole zostaje w spokoju — także wtedy, gdy zapis odświeża okno.
+            if (!HintsBox.IsKeyboardFocused) HintsBox.Text = string.Join(Environment.NewLine, config.ReplyHintTexts);
             // Przy wyłączonym odpowiadaniu wybór zostaje widoczny, żeby było wiadomo, co wróci po włączeniu.
             var opens = (config with { Replies = true }).ClickOpensReply;
             ReplyClickCombo.SelectedIndex = opens ? 0 : 1;
@@ -132,6 +136,12 @@ public partial class SettingsWindow : Window
         {
             if (!_loading && AwayCombo.SelectedItem is ComboBoxItem { Tag: int minutes }) _host.UpdateConfig(c => c with { AwayMinutes = minutes });
         };
+        QuestionsCheck.Click += (_, _) => _host.UpdateConfig(c => c with { Questions = QuestionsCheck.IsChecked == true });
+        HintsBox.TextChanged += (_, _) =>
+        {
+            if (!_loading) _host.UpdateConfig(c => c with { ReplyHints = ReplyOptions.CleanHints(HintsBox.Text.Split('\n')) });
+        };
+        HintsBox.LostKeyboardFocus += (_, _) => Refresh();
         RepliesCheck.Click += (_, _) => Change(c => c with { Replies = RepliesCheck.IsChecked == true }, refresh: true);
         ReplyClickCombo.SelectionChanged += (_, _) =>
         {

@@ -65,6 +65,34 @@ public class HookCliTests
     }
 
     [Fact]
+    public async Task The_ask_command_waits_for_the_answer_and_prints_the_decision()
+    {
+        using var dir = new TempDir();
+        var state = Path.Combine(dir.Path, "state");
+        Directory.CreateDirectory(state);
+        var run = Task.Run(() => Run("ask", """{"hook_event_name":"PermissionRequest","session_id":"q1","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Imię?","options":[{"label":"Ala"},{"label":"Łucja"}]}]}}""", state));
+        var question = Path.Combine(state, "q1.question.json");
+        for (var i = 0; i < 100 && !File.Exists(question); i++) await Task.Delay(50);
+        using var asked = JsonDocument.Parse(File.ReadAllText(question));
+        File.WriteAllText(Path.Combine(state, "q1.answer.json"), JsonSerializer.Serialize(new { id = asked.RootElement.GetProperty("id").GetString(), answers = new Dictionary<string, string> { ["Imię?"] = "Łucja" } }));
+
+        var (exitCode, stdout) = await run;
+
+        Assert.Equal(0, exitCode);
+        using var decision = JsonDocument.Parse(stdout);
+        Assert.Equal("Łucja", decision.RootElement.GetProperty("hookSpecificOutput").GetProperty("decision").GetProperty("updatedInput").GetProperty("answers").GetProperty("Imię?").GetString());
+    }
+
+    [Fact]
+    public void The_ask_command_does_not_wait_when_turned_off_in_settings()
+    {
+        using var dir = new TempDir();
+        File.WriteAllText(dir.File("widget-config.json"), """{"questions":false}""");
+        var (exitCode, stdout) = Run("ask", """{"session_id":"q1","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"A?","options":[{"label":"B"}]}]}}""", Path.Combine(dir.Path, "state"));
+        Assert.Equal((0, ""), (exitCode, stdout));
+    }
+
+    [Fact]
     public void A_cli_session_outside_orca_writes_no_orca_fields()
     {
         using var dir = new TempDir();

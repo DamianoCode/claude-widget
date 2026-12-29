@@ -1,6 +1,6 @@
 namespace ClaudeWidget.Core;
 
-public enum SessionFileKind { State, Usage, Seen }
+public enum SessionFileKind { State, Usage, Seen, Question, Answer }
 
 /// <summary>
 /// Gdzie leży stan widżetu. Te same ścieżki co w wersji z Node i PowerShellem, więc znaczniki
@@ -56,6 +56,8 @@ public sealed class WidgetPaths
         {
             SessionFileKind.State => "state",
             SessionFileKind.Usage => "usage",
+            SessionFileKind.Question => "question",
+            SessionFileKind.Answer => "answer",
             _ => "seen",
         };
         return Path.Combine(StateDir, $"{safe}.{suffix}.json");

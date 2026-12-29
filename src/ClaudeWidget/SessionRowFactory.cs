@@ -13,6 +13,9 @@ public sealed record SessionRowActions(Action<SessionInfo> Open, Action<SessionI
     /// <summary>Czy do sesji można napisać z widżetu.</summary>
     public required Func<SessionInfo, bool> CanReply { get; init; }
 
+    /// <summary>Czy na pytanie sesji da się odpowiedzieć z widżetu.</summary>
+    public required Func<SessionInfo, bool> CanAnswer { get; init; }
+
     /// <summary>Czy klik rozwija odpowiedź, zamiast przenosić do okna sesji.</summary>
     public required Func<SessionInfo, bool> ClickReplies { get; init; }
 }
@@ -39,6 +42,7 @@ public static class SessionRowFactory
                     : "Kliknij, aby przejść do terminala tej sesji.",
         };
         if (actions.ClickReplies(session)) row.ToolTip = expanded ? null : "Kliknij, aby przeczytać i odpowiedzieć.";
+        if (actions.CanAnswer(session)) row.ToolTip = expanded ? null : "Kliknij, aby odpowiedzieć.";
         // Rozwinięty wiersz jest nagłówkiem większego pola, które ma już swoje tło.
         if (expanded) row.Background = System.Windows.Media.Brushes.Transparent;
         if (lost || inert) row.Cursor = System.Windows.Input.Cursors.Arrow;
@@ -118,7 +122,11 @@ public static class SessionRowFactory
             texts.Children.Add(choices);
         }
         // Podgląd nowego wyniku: pierwsze zdanie odpowiedzi, żeby ocenić, czy przełączać się od razu.
-        if (session.Sent is { } sent)
+        if (expanded && session.Question is not null)
+        {
+            // pytanie stoi niżej, razem z opcjami
+        }
+        else if (session.Sent is { } sent)
         {
             texts.Children.Add(Note($"{(session.SentQueued ? "W kolejce" : "Ty")}: „{sent.ReplaceLineEndings(" ")}”", "#C8C8C8", 32));
         }

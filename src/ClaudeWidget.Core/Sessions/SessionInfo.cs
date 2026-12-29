@@ -54,6 +54,9 @@ public sealed record SessionInfo
     /// </summary>
     public bool IsOrcaChat { get; init; }
 
+    /// <summary>Pytania, na które da się teraz odpowiedzieć z widżetu; null, gdy żadnych.</summary>
+    public Hook.PendingQuestion? Question { get; init; }
+
     /// <summary>Odpowiedź wysłana z widżetu, którą sesja się zajmuje (<see cref="SentReply"/>).</summary>
     public string? Sent { get; init; }
 

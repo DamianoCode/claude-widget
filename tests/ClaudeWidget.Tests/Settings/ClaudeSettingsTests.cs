@@ -65,10 +65,12 @@ public sealed class ClaudeSettingsTests
         Assert.False(foreignStatusLine);
         foreach (var spec in HookEvents.All)
         {
-            var hooks = WidgetHooksIn(settings, spec.Name);
+            var hooks = WidgetHooksIn(settings, spec.Name).Where(hook => (string?)hook!["args"]![0] == spec.Command).ToList();
             Assert.True(hooks.Count == 1, spec.Name);
             var entry = (JsonObject)hooks[0]!;
-            Assert.Equal(new[] { "hook" }, entry["args"]!.AsArray().Select(a => (string)a!));
+            Assert.Single(entry["args"]!.AsArray());
+            Assert.Equal(spec.TimeoutSeconds, (int)entry["timeout"]!);
+            Assert.Equal(spec.Matcher, (string?)entry.Parent!.Parent!["matcher"]);
             Assert.Equal(HookExePath, (string?)entry["command"]);
         }
         // Bez cudzysłowu: Claude Code uruchamia statusline przez Git Bash albo PowerShell.
@@ -136,7 +138,7 @@ public sealed class ClaudeSettingsTests
 
         ClaudeSettings.Install(path, HookExePath);
         var installed = (JsonObject)JsonNode.Parse(File.ReadAllText(path))!;
-        Assert.Single(WidgetHooksIn(installed, "PermissionRequest"));
+        Assert.Equal(["hook", "ask"], WidgetHooksIn(installed, "PermissionRequest").Select(hook => (string?)hook!["args"]![0]));
         Assert.Contains(Directory.GetFiles(dir.Path), f => Path.GetFileName(f).StartsWith("settings.json.bak-widget-", StringComparison.Ordinal));
 
         ClaudeSettings.Remove(path);
