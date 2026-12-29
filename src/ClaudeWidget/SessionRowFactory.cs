@@ -20,7 +20,7 @@ public sealed record SessionRowActions(Action<SessionInfo> Open, Action<SessionI
 /// <summary>Buduje wiersz sesji w panelu: kropka, nazwa, opis, podgląd wyniku, pasek kontekstu. Port New-SessionRow.</summary>
 public static class SessionRowFactory
 {
-    public static Border Create(SessionInfo session, long nowMs, Style rowStyle, Style waitingRowStyle, SessionRowActions actions, bool expanded = false)
+    public static Border Create(SessionInfo session, long nowMs, Style rowStyle, Style waitingRowStyle, SessionRowActions actions, bool expanded = false, string? meta = null, bool inert = false)
     {
         var lost = session.Kind == SessionKinds.Lost;
         var row = new Border
@@ -41,24 +41,36 @@ public static class SessionRowFactory
         if (actions.ClickReplies(session)) row.ToolTip = expanded ? null : "Kliknij, aby przeczytać i odpowiedzieć.";
         // Rozwinięty wiersz jest nagłówkiem większego pola, które ma już swoje tło.
         if (expanded) row.Background = System.Windows.Media.Brushes.Transparent;
-        if (lost) row.Cursor = System.Windows.Input.Cursors.Arrow;
+        if (lost || inert) row.Cursor = System.Windows.Input.Cursors.Arrow;
+        if (inert)
+        {
+            row.ToolTip = null;
+            row.Background = System.Windows.Media.Brushes.Transparent;
+        }
         row.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
-            if (!lost) actions.Open(session);
+            if (!lost && !inert) actions.Open(session);
         };
         var hide = new MenuItem { Header = "Ukryj, aż coś się w niej wydarzy" };
         hide.Click += (_, _) => actions.Hide(session);
-        row.ContextMenu = new ContextMenu();
-        if (!expanded && actions.CanReply(session))
+        row.ContextMenu = inert ? null : new ContextMenu();
+        if (row.ContextMenu is null)
+        {
+            // zamkniętej sesji nie ma już co ukrywać
+        }
+        else if (!expanded && actions.CanReply(session))
         {
             var reply = new MenuItem { Header = "Odpowiedz…" };
             reply.Click += (_, _) => actions.Reply(session);
             row.ContextMenu.Items.Add(reply);
         }
-        row.ContextMenu.Items.Add(hide);
-        row.ContextMenu.Opened += (_, _) => actions.MenuOpen(true);
-        row.ContextMenu.Closed += (_, _) => actions.MenuOpen(false);
+        if (row.ContextMenu is { } menu)
+        {
+            menu.Items.Add(hide);
+            menu.Opened += (_, _) => actions.MenuOpen(true);
+            menu.Closed += (_, _) => actions.MenuOpen(false);
+        }
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -87,16 +99,16 @@ public static class SessionRowFactory
             FontWeight = FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        var meta = new TextBlock
+        var description = new TextBlock
         {
-            Text = SessionFormatting.GetSessionMeta(session, nowMs),
+            Text = meta ?? SessionFormatting.GetSessionMeta(session, nowMs),
             FontSize = 12,
             Foreground = Brushes.Brush("#A6A6A6"),
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 1, 0, 0),
         };
         texts.Children.Add(title);
-        texts.Children.Add(meta);
+        texts.Children.Add(description);
         // Klik nie ma dokąd przenieść, więc zamiast niego wiersz ma dwa wyjścia.
         if (lost)
         {
@@ -115,7 +127,7 @@ public static class SessionRowFactory
         {
             texts.Children.Add(Note(session.Detail["Pytanie: ".Length..], "#DCDCDC", 80));
         }
-        else if (session.Kind == SessionKinds.New && session.Summary.Length > 0 && !expanded)
+        else if ((session.Kind == SessionKinds.New || inert) && session.Summary.Length > 0 && !expanded)
         {
             texts.Children.Add(Note(session.Summary, "#8A8A8A", 32));
         }

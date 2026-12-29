@@ -133,6 +133,15 @@ Oba włącza się i wyłącza w menu pod prawym przyciskiem albo w menu ikony w 
 („Dźwięki”, „Powiadomienia Windows”). „Wycisz” ucisza jedno i drugie na 30 minut, godzinę albo
 do jutra — potem wracają same.
 
+### Co mnie ominęło
+
+Gdy wracasz do komputera, przy widżecie otwiera się karta z tym, co wydarzyło się pod Twoją
+nieobecność: sesje, które czekają na Ciebie, i ostatnie wyniki — także sesji, które zdążyły się
+zamknąć. Nieobecność to zablokowanie albo uśpienie komputera lub 10 minut bez myszy i klawiatury.
+Gdy nic się nie wydarzyło albo nie było Cię krócej niż minutę, karta się nie pokazuje. Nie zabiera
+fokusu i zostaje, dopóki jej nie zamkniesz; potem wrócisz do niej z panelu („Co mnie ominęło”), aż
+pojawi się następna. Karta pamięta tylko to, co widżet widział, więc nic nie wie o czasie, gdy był wyłączony.
+
 ### Ustawienia
 
 „Ustawienia…” w obu menu otwiera okno z zakładkami, w którym każda zmiana działa od razu:
@@ -144,6 +153,7 @@ do jutra — potem wracają same.
 - **wyciszenie** na czas,
 - **odpowiadanie** czatom Orca — czy w ogóle, czy klik w nowy wynik rozwija odpowiedź, czy otwiera Orkę,
   i czy wysyła Enter, czy Ctrl+Enter,
+- **po powrocie** — czy pokazywać, co Cię ominęło, i po jakim czasie bez ruchu uznać, że Cię nie ma,
 - **skrót klawiszowy** — kliknij pole i naciśnij nową kombinację (Ctrl/Alt/Shift/Win + litera,
   cyfra albo F1–F24); „Wyłącz” go wyłącza, a gdy skrót zajmuje inny program, okno o tym mówi.
   Na polskiej klawiaturze Ctrl+Alt z A, C, E, L, N, O, S, X, Z to polskie litery (AltGr) — takich lepiej nie używać,
@@ -168,12 +178,14 @@ też poprawić ręcznie — widżet wczytuje zmiany na bieżąco:
   "limitDisplay": "left",
   "replies": true,
   "replyClick": "open",
-  "replySend": "ctrlEnter"
+  "replySend": "ctrlEnter",
+  "awaySummary": true,
+  "awayMinutes": 10
 }
 ```
 
 `soundWaiting` / `soundDone` przyjmują `builtin`, `none` albo ścieżkę do pliku; `hotkey` pusty
-(`""`) wyłącza skrót; `limitDisplay` to `used` (zużyte) albo `left` (zostało); `replies` włącza odpowiadanie, `replyClick` to `reply` albo `open`, a `replySend` — `enter` albo `ctrlEnter`. Bez wybranego dźwięku nadal działa dawny sposób: pliki `need.wav` (czeka)
+(`""`) wyłącza skrót; `limitDisplay` to `used` (zużyte) albo `left` (zostało); `replies` włącza odpowiadanie, `replyClick` to `reply` albo `open`, a `replySend` — `enter` albo `ctrlEnter`; `awaySummary` włącza kartę po powrocie, a `awayMinutes` równe `0` znaczy „tylko po zablokowaniu albo uśpieniu”. Bez wybranego dźwięku nadal działa dawny sposób: pliki `need.wav` (czeka)
 i `done.wav` (nowy wynik) w `~\.claude\widget\sounds` zastępują wbudowane. Wybrany plik, którego
 już nie ma, ustępuje wbudowanemu.
 

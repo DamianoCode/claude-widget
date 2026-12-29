@@ -16,4 +16,16 @@ public sealed class ReplyOptionsTests
 
         Assert.Equal((on, clickReplies, ctrlEnter), (config.RepliesOn, config.ClickOpensReply, config.SendsWithCtrlEnter));
     }
+
+    [Theory]
+    [InlineData("{}", true, 10)]
+    [InlineData("""{"awaySummary":false,"awayMinutes":30}""", false, 30)]
+    [InlineData("""{"awayMinutes":0}""", true, null)]
+    [InlineData("""{"awayMinutes":-5}""", true, null)]
+    public void The_away_card_is_on_by_default_after_ten_minutes_and_zero_means_only_a_locked_screen(string json, bool on, int? minutes)
+    {
+        var config = JsonSerializer.Deserialize(json, WidgetConfigJson.Default.WidgetConfig)!;
+
+        Assert.Equal((on, minutes), (config.AwaySummaryOn, config.AwayIdleMinutes));
+    }
 }

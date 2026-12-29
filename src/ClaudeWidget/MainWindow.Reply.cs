@@ -47,11 +47,7 @@ public partial class MainWindow
         if (_reply is { } reply)
         {
             if (config.RepliesOn) reply.SendsWithCtrlEnter = config.SendsWithCtrlEnter;
-            else
-            {
-                KeepDraft(reply);
-                _reply = null;
-            }
+            else DropReply();
         }
         _panelSignature = "";
     }
@@ -88,11 +84,16 @@ public partial class MainWindow
 
     private void CollapseReply()
     {
-        if (_reply is not { } reply) return;
-        KeepDraft(reply);
-        _reply = null;
+        if (_reply is null) return;
+        DropReply();
         _panelSignature = "";
         Safely("odświeżanie", UpdateView);
+    }
+
+    private void DropReply()
+    {
+        if (_reply is { } reply) KeepDraft(reply);
+        _reply = null;
     }
 
     // Niewysłany tekst czeka na następne rozwinięcie.
@@ -156,25 +157,35 @@ public partial class MainWindow
         UpdateView();
     }
 
+    // Wiersze buduje się od nowa tylko, gdy zmieni się to, co pokazują — inaczej podświetlenie pod kursorem
+    // migałoby co sekundę. Panel i karta po powrocie nie bywają otwarte naraz, więc podpis mają wspólny.
+    private void ShowRows(System.Windows.Controls.UIElementCollection children, IReadOnlyList<SessionRow> rows, long nowMs)
+    {
+        var signature = string.Join('\n', rows.Select(row =>
+        {
+            var s = row.Session;
+            return $"{s.Id}|{s.Kind}|{row.Meta ?? SessionFormatting.GetSessionMeta(s, nowMs)}|{row.Inert}|{s.Name}|{s.ContextPct:0}|{s.ContextPct >= 80}|{s.ContextEstimated}|{SessionFormatting.GetContextNote(s)}|{s.Summary}|{s.IsOrcaChat}|{s.Sent}|{s.SentQueued}";
+        }));
+        if (signature == _panelSignature) return;
+        _panelSignature = signature;
+        RebuildRows(children, rows, nowMs);
+        if (rows.Count == 0) children.Add(new System.Windows.Controls.TextBlock { Text = "Brak otwartych sesji", FontSize = 12, Foreground = Brushes.Brush("#A6A6A6") });
+    }
+
     // Lista wierszy. Rozwinięty zostaje w drzewie przez całą przebudowę — wyjęty choć na chwilę straciłby
     // fokus w połowie pisania — a pozostałe układa się wokół niego.
-    private void RebuildRows(IReadOnlyList<SessionInfo> sessions, long nowMs)
+    private void RebuildRows(System.Windows.Controls.UIElementCollection children, IReadOnlyList<SessionRow> rows, long nowMs)
     {
-        if (_reply is { } gone && !sessions.Any(s => s.Id == gone.SessionId && s.Kind != SessionKinds.Lost))
-        {
-            KeepDraft(gone);
-            _reply = null;
-        }
-        var children = SessionList.Children;
+        if (_reply is { } gone && !rows.Any(r => r.Session.Id == gone.SessionId && !r.Inert && r.Session.Kind != SessionKinds.Lost)) DropReply();
         for (var i = children.Count - 1; i >= 0; i--)
         {
             if (children[i] != _reply?.Root) children.RemoveAt(i);
         }
         var placed = _reply is null || children.Count == 0;
         var before = 0;
-        foreach (var session in sessions)
+        foreach (var (session, meta, inert) in rows)
         {
-            var row = SessionRowFactory.Create(session, nowMs, _rowStyle, _waitingRowStyle, _rowActions, expanded: _reply?.SessionId == session.Id);
+            var row = SessionRowFactory.Create(session, nowMs, _rowStyle, _waitingRowStyle, _rowActions, expanded: _reply?.SessionId == session.Id, meta, inert);
             if (_reply?.SessionId == session.Id)
             {
                 _reply.SetHeader(row);
