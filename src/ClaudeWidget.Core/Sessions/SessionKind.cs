@@ -10,6 +10,9 @@ public static class SessionKinds
     public const string New = "nowe";
     public const string Working = "pracuje";
     public const string Idle = "bezczynna";
+
+    /// <summary>Proces żyje, ale jej czatu w Orce już nie ma — nie da się do niej wrócić. Bez światła.</summary>
+    public const string Lost = "zagubiona";
 }
 
 /// <summary>Opis rodzaju sesji: światło, które zapala, etykieta, kolor kropki i pozycja w sortowaniu.</summary>
@@ -26,5 +29,6 @@ public static class SessionKindCatalog
         [SessionKinds.New] = new("gotowe", "Nowy wynik", "#3DD68C", 3),
         [SessionKinds.Working] = new("pracuje", "Pracuje", "#FFB224", 2),
         [SessionKinds.Idle] = new(null, "Nic nie czeka", "#6E6E6E", 1),
+        [SessionKinds.Lost] = new(null, "Bez dostępu", "#6E6E6E", 0),
     };
 }

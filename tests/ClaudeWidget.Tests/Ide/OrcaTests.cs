@@ -157,11 +157,36 @@ public sealed class OrcaTests
     {
         var cli = new FakeOrcaCli().Reply("agent list", AgentList);
 
-        var labels = await OrcaLabel.ListAsync(cli, CancellationToken.None);
+        var labels = (await OrcaLabel.ListAsync(cli, CancellationToken.None))?.Labels;
 
         Assert.Equal(new OrcaLabel("Integracja widgetu z Orca IDE", "Feat orca ide integration"), labels!["dfbd0007"]);
         Assert.Equal(new OrcaLabel("feat/nowy", "feat/nowy"), labels["fresh"]);
         Assert.False(labels.ContainsKey("nameless"));
+    }
+
+    [Fact]
+    public async Task Every_listed_agent_counts_as_present_even_without_a_name_and_a_cut_list_is_incomplete()
+    {
+        var whole = await OrcaLabel.ListAsync(new FakeOrcaCli().Reply("agent list", AgentList), CancellationToken.None);
+        var cut = await OrcaLabel.ListAsync(new FakeOrcaCli().Reply("agent list", AgentList.Replace("\"truncated\":false", "\"truncated\":true")), CancellationToken.None);
+
+        Assert.True(whole!.Ids.SetEquals(["dfbd0007", "fresh", "nameless"]));
+        Assert.True(whole.Complete);
+        Assert.False(cut!.Complete);
+    }
+
+    [Fact]
+    public void A_chat_is_missing_only_after_its_absence_is_confirmed()
+    {
+        var presence = new OrcaPresence();
+        presence.Update(new HashSet<string> { "a" }, ["a", "b"], 1000);
+        Assert.Empty(presence.Missing);
+
+        presence.Update(new HashSet<string> { "a" }, ["a", "b"], 1000 + OrcaPresence.ConfirmMs);
+        Assert.Equal(["b"], presence.Missing);
+
+        presence.Update(new HashSet<string> { "a", "b" }, ["a", "b"], 2000 + OrcaPresence.ConfirmMs);
+        Assert.Empty(presence.Missing);
     }
 
     [Fact]

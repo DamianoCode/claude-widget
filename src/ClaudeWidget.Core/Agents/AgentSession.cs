@@ -16,7 +16,11 @@ public sealed record AgentSession
 
     public string Name { get; init; } = "";
 
+    /// <summary>„busy”, „waiting” albo „idle”; puste, gdy proces sesji nie działa.</summary>
     public string Status { get; init; } = "";
+
+    /// <summary>Od kiedy widżet widzi ten <see cref="Status"/> (ms od epoki).</summary>
+    public long StatusSince { get; init; }
 
     public long? StartedAt { get; init; }
 

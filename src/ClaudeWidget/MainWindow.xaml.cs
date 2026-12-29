@@ -40,6 +40,7 @@ public partial class MainWindow : Window, ISettingsHost
     private const double PanelMargin = 16;
     private const string PanelHintBase = "Kliknij sesję, aby przejść do jej terminala. Kliknij sygnalizator, aby przypiąć panel.";
     private const int AgentsIdleSeconds = 20;
+    private const int AgentsWorkingSeconds = 8;
     private const string IdleBorder = "#47FFFFFF";
     private const string CheckUpdatesLabel = "Sprawdź aktualizacje";
     private static readonly TimeSpan AgentsActiveInterval = TimeSpan.FromSeconds(4);
@@ -64,6 +65,7 @@ public partial class MainWindow : Window, ISettingsHost
     private DateTime _orcaLabelsAt;
     private string _orcaLabelsFor = "";
     private bool _orcaLabelsRunning;
+    private readonly OrcaPresence _orcaPresence = new();
     private readonly AlertPlanner _alerts = new();
     private readonly SessionNotifier _notifier;
     private MenuItem _soundsItem = null!, _notificationsItem = null!, _muteItem = null!, _unmuteItem = null!;
@@ -123,6 +125,8 @@ public partial class MainWindow : Window, ISettingsHost
     private IntPtr _hwnd, _lastForeground;
     private bool _pinned, _userHidden, _fullscreenHidden;
     private string _panelSignature = "";
+    private readonly SessionRowActions _rowActions;
+    private bool _rowMenuOpen;
     private string _lastError = "";
     private readonly string[] _restartArgs;
 
@@ -137,6 +141,8 @@ public partial class MainWindow : Window, ISettingsHost
         _aggregator.SessionClosed += _hostResolver.Forget;
         _vsCode = VsCodeBridge.For(_paths, IsProcessAlive);
         _notifier = new SessionNotifier(_paths, _updates.IsInstalled, message => WidgetLog.Write(_paths, message), OnNotificationActivated);
+
+        _rowActions = new SessionRowActions(OnSessionRowClicked, HideSession, EndSession, open => _rowMenuOpen = open);
 
         InitializeComponent();
         Pet.Child = _pet.Root;
@@ -197,7 +203,9 @@ public partial class MainWindow : Window, ISettingsHost
     private void UpdateView()
     {
         var nowMs = NowMs();
-        _sessions = _aggregator.GetSessions(nowMs, _agentsSnapshot, _orcaLabels);
+        _sessions = _aggregator.GetSessions(nowMs, _agentsSnapshot, _orcaLabels, _orcaPresence.Missing);
+        // Świeża prośba o zgodę: czy ktoś naprawdę czeka, rozstrzyga lista agentów — od razu, nie za parę sekund.
+        if (_aggregator.NeedsConfirmation) _ = Safely2("lista sesji", RunAgentsTickAsync);
         AnnounceChanges(nowMs);
         var limits = JsonStore.Read(_paths.LimitsFile, StateJson.Default.AccountLimits);
         // Plik chwilowo zajęty (podmiana w trakcie) nie może na sekundę zmienić zestawu pasków.
@@ -309,7 +317,7 @@ public partial class MainWindow : Window, ISettingsHost
             }
             foreach (var session in sessions)
             {
-                SessionList.Children.Add(SessionRowFactory.Create(session, nowMs, _rowStyle, _waitingRowStyle, OnSessionRowClicked));
+                SessionList.Children.Add(SessionRowFactory.Create(session, nowMs, _rowStyle, _waitingRowStyle, _rowActions));
             }
         }
         _panelLimits.Update(limitRows, _config.LimitMode);
@@ -321,6 +329,35 @@ public partial class MainWindow : Window, ISettingsHost
         ClosePanel();
         Safely("odświeżanie", UpdateView);
     }
+
+    // Ukryta sesja wraca na listę sama, gdy tylko coś się w niej wydarzy.
+    private void HideSession(SessionInfo session) => Safely("ukrywanie sesji", () =>
+    {
+        var now = NowMs();
+        JsonStore.Write(_paths.SessionFile(session.Id, SessionFileKind.Seen)!, new SeenMarker { SeenAt = now, DismissedAt = now }, StateJson.Default.SeenMarker);
+        UpdateView();
+    });
+
+    // Tylko dla sesji, do której nie da się już wrócić. PID sprawdza się tuż przed zakończeniem, żeby
+    // nie trafić w inny proces, który dostał ten sam numer.
+    private void EndSession(SessionInfo session) => Safely("kończenie sesji", () =>
+    {
+        var answer = System.Windows.MessageBox.Show(
+            this,
+            $"Zakończyć proces sesji „{session.Name}” razem z tym, co uruchomiła?\n\nRozmowa zostaje na dysku — wznowisz ją przez claude --resume.",
+            "Claude Code widget",
+            MessageBoxButton.OKCancel,
+            MessageBoxImage.Question,
+            MessageBoxResult.Cancel);
+        if (answer != MessageBoxResult.OK) return;
+        if (_aggregator.VerifiedPid(session.Id) is int pid)
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit(2000);
+        }
+        UpdateView();
+    });
 
     private bool _pulsing;
 
@@ -453,9 +490,10 @@ public partial class MainWindow : Window, ISettingsHost
         _orcaLabelsFor = ids;
         try
         {
-            if (await Task.Run(() => OrcaLabel.ListAsync(cli, CancellationToken.None)) is { } labels)
+            if (await Task.Run(() => OrcaLabel.ListAsync(cli, CancellationToken.None)) is { } listing)
             {
-                _orcaLabels = labels;
+                _orcaLabels = listing.Labels;
+                if (listing.Complete) _orcaPresence.Update(listing.Ids, _sessions.Select(s => s.Orca?.AgentSessionId).OfType<string>(), NowMs());
                 UpdateView();
             }
         }
@@ -1487,7 +1525,7 @@ public partial class MainWindow : Window, ISettingsHost
         };
         _hoverTimer.Tick += (_, _) =>
         {
-            if (!_pinned && !ActiveCard.IsMouseOver && !PanelBody.IsMouseOver) ClosePanel();
+            if (!_pinned && !_rowMenuOpen && !ActiveCard.IsMouseOver && !PanelBody.IsMouseOver) ClosePanel();
         };
 
         _refreshTimer.Tick += (_, _) =>
@@ -1538,12 +1576,16 @@ public partial class MainWindow : Window, ISettingsHost
 
     // agents.mjs odświeżał listę z `claude agents --json` w osobnym procesie node; tu to samo
     // wywołanie działa asynchronicznie w procesie widżetu, więc okno nigdy na nie nie czeka.
-    // Co 4 s, gdy coś pracuje albo czeka w tle lub panel jest otwarty; poza tym co 20 s.
+    // Co 4 s, gdy coś czeka albo pracuje w tle lub panel jest otwarty, co 8 s, gdy pracuje sesja
+    // z oknem, poza tym co 20 s. Niepotwierdzona prośba o zgodę — najwyżej co sekundę.
     private async Task RunAgentsTickAsync()
     {
         if (_agentsRunning) return;
-        var active = Panel.IsOpen || _sessions.Any(s => s.IsBackground && s.Kind is SessionKinds.Waiting or SessionKinds.Working);
-        if (!active && (DateTime.UtcNow - _agentsStartedAt).TotalSeconds < AgentsIdleSeconds) return;
+        var interval = _aggregator.NeedsConfirmation ? 0.9
+            : Panel.IsOpen || _sessions.Any(s => s.Kind == SessionKinds.Waiting || (s.IsBackground && s.Kind == SessionKinds.Working)) ? 0
+            : _sessions.Any(s => s.Kind == SessionKinds.Working) ? AgentsWorkingSeconds - 0.5
+            : AgentsIdleSeconds;
+        if ((DateTime.UtcNow - _agentsStartedAt).TotalSeconds < interval) return;
 
         _agentsRunning = true;
         _agentsStartedAt = DateTime.UtcNow;
@@ -1563,6 +1605,7 @@ public partial class MainWindow : Window, ISettingsHost
         {
             _agentsRunning = false;
         }
+        UpdateView();
     }
 
     // Co 200 ms w wersji PowerShell obserwowało znacznik czasu katalogu; tu FileSystemWatcher robi

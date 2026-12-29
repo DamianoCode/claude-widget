@@ -11,6 +11,7 @@ namespace ClaudeWidget.Core.Sessions;
 public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe probe)
 {
     private readonly InterruptedTurn _interrupted = new();
+    private readonly StartedCall _started = new();
     private readonly TranscriptContext _context = new();
 
     // Na czas jednego GetSessions: okna modeli ze statusline i transkrypty, z których czytano kontekst.
@@ -30,16 +31,34 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
     public event Action<int>? SessionClosed;
 
     /// <summary>
+    /// Czy po ostatnim <see cref="GetSessions"/> jakaś prośba o zgodę czeka na potwierdzenie z listy
+    /// agentów — wtedy warto odczytać ją od razu, a nie w zwykłym rytmie.
+    /// </summary>
+    public bool NeedsConfirmation { get; private set; }
+
+    /// <summary>
     /// Sesje gotowe do pokazania: pilniejsze pierwsze, przy remisie ta, która zmieniła stan
     /// najpóźniej. Przy okazji usuwa pliki sesji, których proces już nie żyje.
     /// <paramref name="orcaLabels"/> — nazwy z Orca według identyfikatora agenta: sesja z Orca
-    /// nazywa się w widżecie tak jak w Orca.
+    /// nazywa się w widżecie tak jak w Orca. <paramref name="orcaMissing"/> — czaty, których Orca już nie ma
+    /// (<see cref="Ide.OrcaPresence"/>).
     /// </summary>
-    public IReadOnlyList<SessionInfo> GetSessions(long nowMs, AgentsSnapshot? agents = null, IReadOnlyDictionary<string, Ide.OrcaLabel>? orcaLabels = null)
+    public IReadOnlyList<SessionInfo> GetSessions(
+        long nowMs,
+        AgentsSnapshot? agents = null,
+        IReadOnlyDictionary<string, Ide.OrcaLabel>? orcaLabels = null,
+        IReadOnlySet<string>? orcaMissing = null)
     {
+        NeedsConfirmation = false;
         var sessions = new List<SessionInfo>();
         if (!Directory.Exists(paths.StateDir)) return sessions;
         var transcripts = new HashSet<string>(StringComparer.Ordinal);
+        var dismissed = new HashSet<string>(StringComparer.Ordinal);
+        var live = new Dictionary<string, AgentSession>(StringComparer.Ordinal);
+        if (IsUsable(agents, nowMs))
+        {
+            foreach (var entry in agents.Sessions.Where(entry => entry.Kind == "interactive")) live[entry.SessionId] = entry;
+        }
         _contextTranscripts.Clear();
         _windows = JsonStore.Read(paths.ContextWindowsFile, ContextWindowJson.Default.ContextWindowMap);
 
@@ -65,6 +84,11 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
 
             var usage = JsonStore.Read(paths.SessionFile(id, SessionFileKind.Usage)!, StateJson.Default.SessionUsage);
             var seen = JsonStore.Read(paths.SessionFile(id, SessionFileKind.Seen)!, StateJson.Default.SeenMarker);
+            if (seen?.DismissedAt >= state.UpdatedAt)
+            {
+                dismissed.Add(id);
+                continue;
+            }
             var seenAt = seen?.SeenAt ?? 0;
             var since = state.Since;
             var kind = state.State == SessionStates.Done
@@ -75,6 +99,7 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
             // wyniku nie ma, bo przerwałeś ją sam. Czerwone z błędu API (bez narzędzia) zostaje.
             var working = state.State == SessionStates.Working && state.Background is null or 0;
             var askingPermission = state.State == SessionStates.Waiting && state.PendingTool.HasValue;
+            var interrupted = false;
             if ((working || askingPermission) && state.TranscriptPath is { } transcript)
             {
                 transcripts.Add(transcript);
@@ -84,8 +109,37 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
                     kind = SessionKinds.Idle;
                     since = interruptedAt;
                     detail = "";
+                    interrupted = true;
                 }
             }
+            if (!interrupted)
+            {
+                var entry = live.GetValueOrDefault(id);
+                if (entry?.Pid != state.Pid) entry = null;
+                var callStarted = askingPermission && state.TranscriptPath is { } path && _started.Check(path, state.PendingTool!.Value, since);
+                switch (SessionVerdict.Judge(state, entry, agents?.UpdatedAt ?? 0, callStarted, nowMs))
+                {
+                    case Verdict.Unconfirmed:
+                        NeedsConfirmation = true;
+                        goto case Verdict.Working;
+                    case Verdict.Working:
+                        kind = SessionKinds.Working;
+                        since = state.TurnStartedAt ?? since;
+                        detail = "";
+                        break;
+                    case Verdict.Waiting:
+                        kind = SessionKinds.Waiting;
+                        since = entry!.StatusSince;
+                        detail = entry.WaitingFor;
+                        break;
+                    case Verdict.Idle:
+                        kind = SessionKinds.Idle;
+                        since = entry!.StatusSince;
+                        detail = "";
+                        break;
+                }
+            }
+            if (IsLost(state, orcaMissing)) kind = SessionKinds.Lost;
             var project = ProjectOf(usage?.Project, state.Cwd);
             var name = !string.IsNullOrEmpty(usage?.Name) ? usage.Name : project;
             if (state.OrcaSessionId is { } orcaId && orcaLabels?.GetValueOrDefault(orcaId) is { } label)
@@ -115,8 +169,9 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
             });
         }
 
-        MergeAgentSessions(sessions, agents, nowMs);
+        MergeAgentSessions(sessions, agents, dismissed, nowMs);
         _interrupted.Retain(transcripts);
+        _started.Retain(transcripts);
         _context.Retain(_contextTranscripts);
 
         return sessions
@@ -130,7 +185,7 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
     /// i sesje w terminalu, które nie wysłały jeszcze żadnego zdarzenia. Nieaktualna lista
     /// (np. brak claude w PATH) jest pomijana — widżet działa wtedy na samych hookach.
     /// </summary>
-    private void MergeAgentSessions(List<SessionInfo> sessions, AgentsSnapshot? agents, long nowMs)
+    private void MergeAgentSessions(List<SessionInfo> sessions, AgentsSnapshot? agents, IReadOnlySet<string> dismissed, long nowMs)
     {
         if (!IsUsable(agents, nowMs)) return;
 
@@ -149,6 +204,7 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
                 // więc jej dawny stan z hooka jest nieaktualny.
                 if (known.TryGetValue(id, out var stale)) sessions.Remove(stale);
                 var seen = JsonStore.Read(paths.SessionFile(id, SessionFileKind.Seen)!, StateJson.Default.SeenMarker);
+                if (seen?.DismissedAt >= entry.Since) continue;
                 var seenAt = seen?.SeenAt ?? 0;
                 var kind = entry.State switch
                 {
@@ -179,16 +235,25 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
                     ShortId = entry.Id,
                 }.WithContext(ContextOf(null, TranscriptContext.GuessPath(ClaudeConfigDir, entry.Cwd, id))));
             }
-            else if (!known.ContainsKey(id) && entry.Pid is int entryPid && probe.Get(entryPid) is not null)
+            else if (!known.ContainsKey(id) && !dismissed.Contains(id) && entry.Pid is int entryPid && probe.Get(entryPid) is not null)
             {
+                // Bez zdarzeń z hooka nie wiadomo, kiedy sesja się odezwała: ukryta wraca, gdy zmieni status.
+                var seen = JsonStore.Read(paths.SessionFile(id, SessionFileKind.Seen)!, StateJson.Default.SeenMarker);
+                if (seen?.DismissedAt >= entry.StatusSince) continue;
                 // Sesja w terminalu bez zdarzeń z hooka, np. otwarta przed instalacją widżetu.
                 var usage = JsonStore.Read(paths.SessionFile(id, SessionFileKind.Usage)!, StateJson.Default.SessionUsage);
                 if (!string.IsNullOrEmpty(usage?.Project)) project = usage.Project;
                 sessions.Add(new SessionInfo
                 {
                     Id = id,
-                    Kind = entry.Status == "busy" ? SessionKinds.Working : SessionKinds.Idle,
-                    Since = entry.StartedAt ?? nowMs,
+                    Kind = entry.Status switch
+                    {
+                        "busy" => SessionKinds.Working,
+                        "waiting" when entry.WaitingFor != AgentsTracker.DialogOpen => SessionKinds.Waiting,
+                        _ => SessionKinds.Idle,
+                    },
+                    Since = entry.Status == "waiting" ? entry.StatusSince : entry.StartedAt ?? nowMs,
+                    Detail = entry.Status == "waiting" ? entry.WaitingFor : "",
                     Background = 0,
                     Pid = entryPid,
                     Project = project,
@@ -240,6 +305,28 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
         var snapshot = probe.Get(pid);
         if (snapshot is null || !ClaudeOrNodeProcessName().IsMatch(snapshot.Name)) return false;
         return snapshot.StartTimeMs is not long startMs || startMs <= updatedAt;
+    }
+
+    // Czat Orca, którego proces został bez okna: Orca już go nie ma na liście albo nie działa proces
+    // Orca, który go prowadził. Tylko czat uruchomiony wprost przez Orca — zmienne Orca dziedziczy też
+    // np. terminal w VS Code otwartym z czatu, a do niego da się wrócić.
+    private bool IsLost(SessionState state, IReadOnlySet<string>? orcaMissing)
+    {
+        if (state.OrcaSessionId is not { } chat || state.OrcaTerminal is not null || state.Pid is not int pid) return false;
+        if (probe.GetParent(pid) is not { } parent) return false;
+        return parent.Name is null
+            || (parent.Name.Equals("Orca", StringComparison.OrdinalIgnoreCase) && orcaMissing?.Contains(chat) == true);
+    }
+
+    /// <summary>
+    /// PID procesu sesji, sprawdzony tuż przed użyciem (np. zakończeniem procesu), albo null, gdy sesja
+    /// się zamknęła lub jej numer ma już inny proces.
+    /// </summary>
+    public int? VerifiedPid(string id)
+    {
+        if (paths.SessionFile(id, SessionFileKind.State) is not { } path) return null;
+        var state = JsonStore.Read(path, StateJson.Default.SessionState);
+        return state?.Pid is int pid && IsSessionProcessAlive(pid, state.UpdatedAt) ? pid : null;
     }
 
     /// <summary>

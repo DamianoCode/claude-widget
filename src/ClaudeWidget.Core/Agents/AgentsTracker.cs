@@ -14,11 +14,17 @@ public static partial class AgentsTracker
     private const long RecentMs = 12 * 3_600_000L;
     private const int WaitingMax = 70;
 
+    /// <summary>Okno otwarte w terminalu przez Ciebie (np. /config) — to nie prośba Claude.</summary>
+    public const string DialogOpen = "Otwarte okno w terminalu";
+
     private static readonly (Regex Pattern, string Label)[] WaitingLabels =
     [
         (InputQuestionPattern(), "Czeka na Twoją odpowiedź"),
         (PermissionPattern(), "Czeka na Twoją zgodę"),
         (LoginPattern(), "Wymaga ponownego logowania"),
+        (SandboxPattern(), "Czeka na zgodę sandboxa"),
+        (WorkerPattern(), "Agent czeka na Twoją decyzję"),
+        (DialogPattern(), DialogOpen),
     ];
 
     public static IReadOnlyList<AgentSession> Track(IReadOnlyList<AgentEntry> listed, IReadOnlyList<AgentSession> previous, long now)
@@ -46,6 +52,7 @@ public static partial class AgentsTracker
             var fresh = state == "done" && (changed ? prior is not null : prior!.Fresh);
             if (background && state is "done" or "failed" && now - since > RecentMs) continue;
 
+            var status = entry.Status ?? "";
             sessions.Add(new AgentSession
             {
                 SessionId = entry.SessionId,
@@ -54,7 +61,8 @@ public static partial class AgentsTracker
                 Pid = entry.Pid,
                 Cwd = entry.Cwd ?? "",
                 Name = entry.Name ?? "",
-                Status = entry.Status ?? "",
+                Status = status,
+                StatusSince = prior is not null && prior.Status == status ? prior.StatusSince : now,
                 StartedAt = entry.StartedAt is double at ? (long)at : null,
                 State = state,
                 WaitingFor = DescribeWaiting(entry.WaitingFor),
@@ -110,4 +118,13 @@ public static partial class AgentsTracker
 
     [GeneratedRegex("login|auth", RegexOptions.IgnoreCase)]
     private static partial Regex LoginPattern();
+
+    [GeneratedRegex("^sandbox", RegexOptions.IgnoreCase)]
+    private static partial Regex SandboxPattern();
+
+    [GeneratedRegex("^worker", RegexOptions.IgnoreCase)]
+    private static partial Regex WorkerPattern();
+
+    [GeneratedRegex("^dialog open$", RegexOptions.IgnoreCase)]
+    private static partial Regex DialogPattern();
 }

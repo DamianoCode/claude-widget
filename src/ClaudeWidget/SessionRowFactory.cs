@@ -7,11 +7,15 @@ using ClaudeWidget.Core.Sessions;
 
 namespace ClaudeWidget;
 
+/// <summary>Co da się zrobić z wierszem sesji; <see cref="MenuOpen"/> — otwarto albo zamknięto jego menu.</summary>
+public sealed record SessionRowActions(Action<SessionInfo> Open, Action<SessionInfo> Hide, Action<SessionInfo> End, Action<bool> MenuOpen);
+
 /// <summary>Buduje wiersz sesji w panelu: kropka, nazwa, opis, podgląd wyniku, pasek kontekstu. Port New-SessionRow.</summary>
 public static class SessionRowFactory
 {
-    public static Border Create(SessionInfo session, long nowMs, Style rowStyle, Style waitingRowStyle, Action<SessionInfo> onClick)
+    public static Border Create(SessionInfo session, long nowMs, Style rowStyle, Style waitingRowStyle, SessionRowActions actions)
     {
+        var lost = session.Kind == SessionKinds.Lost;
         var row = new Border
         {
             Style = session.Kind == SessionKinds.Waiting ? waitingRowStyle : rowStyle,
@@ -19,17 +23,25 @@ public static class SessionRowFactory
             Padding = new Thickness(10, 9, 10, 9),
             Margin = new Thickness(0, 0, 0, 2),
             Tag = session,
-            ToolTip = session.Kind == SessionKinds.New && session.Summary.Length > 0
+            ToolTip = lost
+                ? "Tego czatu nie ma już w Orce, a proces sesji nadal działa."
+                : session.Kind == SessionKinds.New && session.Summary.Length > 0
                 ? $"{session.Summary}\n\nKliknij, aby przejść do terminala tej sesji."
                 : session.Kind == SessionKinds.Waiting
                     ? $"{SessionFormatting.GetDetail(session, nowMs)}\n\nKliknij, aby przejść do terminala tej sesji."
                     : "Kliknij, aby przejść do terminala tej sesji.",
         };
+        if (lost) row.Cursor = System.Windows.Input.Cursors.Arrow;
         row.MouseLeftButtonUp += (_, e) =>
         {
             e.Handled = true;
-            onClick(session);
+            if (!lost) actions.Open(session);
         };
+        var hide = new MenuItem { Header = "Ukryj, aż coś się w niej wydarzy" };
+        hide.Click += (_, _) => actions.Hide(session);
+        row.ContextMenu = new ContextMenu { Items = { hide } };
+        row.ContextMenu.Opened += (_, _) => actions.MenuOpen(true);
+        row.ContextMenu.Closed += (_, _) => actions.MenuOpen(false);
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -44,7 +56,7 @@ public static class SessionRowFactory
             Margin = new Thickness(0, 4, 10, 0),
             Fill = Brushes.Brush(SessionKindCatalog.Kinds[session.Kind].Color),
         };
-        if (session.Kind != SessionKinds.Idle)
+        if (session.Kind is not (SessionKinds.Idle or SessionKinds.Lost))
         {
             dot.Effect = Brushes.Glow(Brushes.Color(SessionKindCatalog.Kinds[session.Kind].Color), 10, 0.8);
         }
@@ -54,7 +66,7 @@ public static class SessionRowFactory
         {
             Text = session.Name,
             FontSize = 13,
-            Foreground = Brushes.Brush(session.Kind == SessionKinds.Idle ? "#BDBDBD" : "#F3F3F3"),
+            Foreground = Brushes.Brush(lost ? "#8A8A8A" : session.Kind == SessionKinds.Idle ? "#BDBDBD" : "#F3F3F3"),
             FontWeight = FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -68,6 +80,14 @@ public static class SessionRowFactory
         };
         texts.Children.Add(title);
         texts.Children.Add(meta);
+        // Klik nie ma dokąd przenieść, więc zamiast niego wiersz ma dwa wyjścia.
+        if (lost)
+        {
+            var choices = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
+            choices.Children.Add(Choice("Zakończ sesję", () => actions.End(session)));
+            choices.Children.Add(Choice("Ukryj", () => actions.Hide(session)));
+            texts.Children.Add(choices);
+        }
         // Podgląd nowego wyniku: pierwsze zdanie odpowiedzi, żeby ocenić, czy przełączać się od razu.
         if (session.Kind == SessionKinds.New && session.Summary.Length > 0)
         {
@@ -107,5 +127,27 @@ public static class SessionRowFactory
         grid.Children.Add(usage);
         row.Child = grid;
         return row;
+    }
+
+    // Zaokrąglona pastylka jak przełącznik limitów w tym samym panelu.
+    private static Border Choice(string text, Action onClick)
+    {
+        var choice = new Border
+        {
+            Background = Brushes.Brush("#14FFFFFF"),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(8, 1, 8, 2),
+            Margin = new Thickness(0, 0, 6, 0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Child = new TextBlock { Text = text, FontSize = 11, Foreground = Brushes.Brush("#C8C8C8") },
+        };
+        choice.MouseEnter += (_, _) => choice.Background = Brushes.Brush("#29FFFFFF");
+        choice.MouseLeave += (_, _) => choice.Background = Brushes.Brush("#14FFFFFF");
+        choice.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            onClick();
+        };
+        return choice;
     }
 }
