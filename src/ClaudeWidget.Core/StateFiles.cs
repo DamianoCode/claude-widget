@@ -45,6 +45,12 @@ public sealed record SessionState
     /// </summary>
     public JsonElement? PendingTool { get; init; }
 
+    /// <summary>
+    /// Przy prośbie o zgodę: true, gdy prosi podagent. Jego narzędzia nie zostawiają w transkrypcie
+    /// sesji śladu uruchomienia, więc o tym, czy ktoś naprawdę czeka, mówi dopiero lista agentów.
+    /// </summary>
+    public bool? Subagent { get; init; }
+
     public string? Cwd { get; init; }
 
     /// <summary>
@@ -149,10 +155,13 @@ public static class LimitSources
     public const string Server = "server";
 }
 
-/// <summary><c>&lt;sesja&gt;.seen.json</c> — pisze go wyłącznie widżet, gdy przejrzałeś wynik.</summary>
+/// <summary><c>&lt;sesja&gt;.seen.json</c> — pisze go wyłącznie widżet, gdy przejrzałeś wynik albo ukryłeś sesję.</summary>
 public sealed record SeenMarker
 {
     public long SeenAt { get; init; }
+
+    /// <summary>Kiedy ukryłeś sesję w widżecie. Wraca na listę z pierwszym późniejszym zdarzeniem.</summary>
+    public long? DismissedAt { get; init; }
 }
 
 [JsonSourceGenerationOptions(

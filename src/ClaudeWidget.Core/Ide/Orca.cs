@@ -61,6 +61,13 @@ public interface IOrcaCli
     Task<OrcaReply> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// Odczyt <c>orca agent list</c>: nazwy i identyfikatory wszystkich agentów, które Orca zna (także
+/// jeszcze bez nazwy) — po nich widać, że czatu już nie ma (<see cref="OrcaPresence"/>).
+/// <see cref="Complete"/> false — Orca ucięła listę, więc brak czatu niczego nie dowodzi.
+/// </summary>
+public sealed record OrcaListing(IReadOnlyDictionary<string, OrcaLabel> Labels, IReadOnlySet<string> Ids, bool Complete);
+
 /// <summary>Jak Orca nazywa sesję: tytuł czatu (Orca nadaje go sama i potrafi zmienić) i nazwa workspace.</summary>
 public sealed record OrcaLabel(string Title, string Workspace)
 {
@@ -68,33 +75,37 @@ public sealed record OrcaLabel(string Title, string Workspace)
     /// Nazwy z <c>orca agent list --json</c>, według identyfikatora agenta. Null, gdy Orca nie
     /// odpowiedziała — wtedy zostają nazwy z poprzedniego odczytu.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<string, OrcaLabel>?> ListAsync(IOrcaCli cli, CancellationToken cancellationToken)
+    public static async Task<OrcaListing?> ListAsync(IOrcaCli cli, CancellationToken cancellationToken)
     {
         var reply = await cli.RunAsync(["agent", "list", "--json"], cancellationToken).ConfigureAwait(false);
         return reply.Result is { } result ? Parse(result) : null;
     }
 
-    public static IReadOnlyDictionary<string, OrcaLabel> Parse(JsonElement result)
+    /// <summary>Null, gdy odpowiedź nie ma listy agentów — to „nie wiadomo”, a nie „żadnego nie ma”.</summary>
+    public static OrcaListing? Parse(JsonElement result)
     {
         var labels = new Dictionary<string, OrcaLabel>(StringComparer.Ordinal);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         if (result.ValueKind != JsonValueKind.Object
             || !result.TryGetProperty("agents", out var agents)
             || agents.ValueKind != JsonValueKind.Array)
         {
-            return labels;
+            return null;
         }
         foreach (var agent in agents.EnumerateArray())
         {
             var id = Text(agent, "orcaSessionId");
             var title = Text(agent, "title");
             var workspace = Text(agent, "workspace");
+            if (id.Length > 0) ids.Add(id);
             // Świeży czat nie ma jeszcze tytułu — do tego czasu nazywa go workspace.
             if (id.Length > 0 && (title.Length > 0 || workspace.Length > 0))
             {
                 labels[id] = new OrcaLabel(title.Length > 0 ? title : workspace, workspace);
             }
         }
-        return labels;
+        var truncated = result.TryGetProperty("truncated", out var cut) && cut.ValueKind == JsonValueKind.True;
+        return new OrcaListing(labels, ids, !truncated);
     }
 
     private static string Text(JsonElement element, string name) =>

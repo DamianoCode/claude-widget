@@ -92,6 +92,7 @@ public static partial class HookEngine
                     TurnStartedAt = previous?.TurnStartedAt ?? now,
                     Detail = DescribeRequest(toolName, toolInput),
                     PendingTool = BuildPendingTool(toolName, toolInput),
+                    Subagent = string.IsNullOrEmpty(GetString(input, "agent_id")) ? null : true,
                 };
             }
 
@@ -177,7 +178,7 @@ public static partial class HookEngine
 
     // Claude Code dopisuje do argumentów narzędzia to, co zebrał w oknie zgody — np. odpowiedzi
     // w AskUserQuestion. Wystarczy więc, że zgadza się wszystko, o co proszono.
-    private static bool IsPendingTool(JsonElement pending, string? name, JsonElement? toolInput)
+    internal static bool IsPendingTool(JsonElement pending, string? name, JsonElement? toolInput)
     {
         if (pending.ValueKind == JsonValueKind.String)
         {

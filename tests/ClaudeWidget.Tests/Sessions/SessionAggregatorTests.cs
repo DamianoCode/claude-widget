@@ -15,7 +15,17 @@ public sealed class FakeProcessProbe : IProcessProbe
         return this;
     }
 
+    private readonly Dictionary<int, ParentSnapshot> _parents = new();
+
+    public FakeProcessProbe Parent(int pid, string? name)
+    {
+        _parents[pid] = new ParentSnapshot(name);
+        return this;
+    }
+
     public ProcessSnapshot? Get(int pid) => _processes.GetValueOrDefault(pid);
+
+    public ParentSnapshot? GetParent(int pid) => _parents.GetValueOrDefault(pid);
 }
 
 public sealed class SessionAggregatorTests

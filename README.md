@@ -196,6 +196,11 @@ nowy wynik), a w panelu nazywają się tak jak w Orca: tytuł czatu, pod nim naz
 - sesja w terminalu Orca: Orca pokazuje dokładnie ten terminal,
 - czat Orca: Orca pokazuje workspace czatu. Konkretnej karty czatu CLI Orca jeszcze nie umie wybrać.
 
+Gdy czatu nie ma już w Orce, a jego proces nadal działa (np. po awarii Orki), sesja nie zapala
+żadnego światła, a w panelu ma opis „bez dostępu” i dwa przyciski: **Zakończ sesję** (kończy proces;
+rozmowa zostaje na dysku) i **Ukryj**. Każdą inną sesję ukryjesz prawym przyciskiem myszy — wróci
+sama, gdy coś się w niej wydarzy.
+
 Nie trzeba niczego doinstalowywać. Widżet sam znajduje `orca.exe` w instalacji Orca albo w `PATH`.
 Gdy Orca nie odpowiada, zostaje samo wyciągnięte okno, a przyczyna trafia do `widget.log`.
 
@@ -228,8 +233,13 @@ Gdy Orca nie odpowiada, zostaje samo wyciągnięte okno, a przyczyna trafia do `
   wynik — i sprząta pliki sesji zamkniętych bez SessionEnd (zamknięte okno terminala, awaria)
   oraz porzucone pliki starsze niż doba. Sesję
   uznaje za zamkniętą, gdy jej proces nie żyje albo jego PID dostał już inny proces.
-- Widżet pyta też `claude agents --json --all` o listę sesji — co 4 s, gdy coś pracuje albo czeka
-  w tle lub panel jest otwarty, a poza tym co 20 s. Dzięki temu pokazuje **sesje w tle** (widok
+- Hook prośby o zgodę odzywa się także wtedy, gdy host sesji (np. czat Orca) zaraz zgodzi się sam,
+  a o udzielonej zgodzie żadne zdarzenie nie mówi. Dlatego czerwone zapala się dopiero, gdy ktoś
+  naprawdę czeka: widżet sprawdza, czy narzędzie już ruszyło (wpis `call-started` w transkrypcie),
+  i co o sesji mówi `claude agents` (`busy`, `waiting`, `idle`). Tak samo prostuje sesję, która
+  ruszyła dalej po błędzie API albo stanęła bez zdarzenia końca tury.
+- Widżet pyta też `claude agents --json --all` o listę sesji — co 4 s, gdy coś czeka albo pracuje
+  w tle lub panel jest otwarty, co 8 s, gdy pracuje zwykła sesja, a poza tym co 20 s. Dzięki temu pokazuje **sesje w tle** (widok
   agentów, `claude --bg`, `/bg`, `/fork`) z dopiskiem „w tle”; kliknięcie otwiera taką sesję
   w nowej karcie terminala (`claude attach`). Zna też sesje w terminalu, które nie wysłały jeszcze
   żadnego zdarzenia. Bez `claude` w `PATH` widżet działa dalej, tylko bez sesji w tle.
@@ -246,8 +256,8 @@ tylko taki, którego zakończenie widżet widział.
 
 ## Ograniczenia
 
-- Po zatwierdzeniu długiego polecenia czerwone gaśnie dopiero, gdy polecenie się skończy —
-  Claude Code nie zgłasza hookom samej chwili udzielenia zgody.
+- Po zatwierdzeniu polecenia podagenta czerwone gaśnie po kilku sekundach, nie od razu — start jego
+  narzędzi widać dopiero na liście `claude agents`. Bez `claude` w `PATH` gaśnie, gdy polecenie się skończy.
 - Kliknięcie sesji aktywuje okno terminala, ale nie przełącza karty w Windows Terminal.
 - Limity odświeżają się co ok. 5 minut, dopóki token logowania Claude Code jest ważny (kilka godzin
   od ostatniego użycia Claude); „stan z …” mówi, jak są świeże.

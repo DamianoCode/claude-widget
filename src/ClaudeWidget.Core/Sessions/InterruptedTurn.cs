@@ -130,13 +130,13 @@ public sealed class InterruptedTurn
         }
     }
 
-    private static long? Timestamp(JsonElement root) =>
+    internal static long? Timestamp(JsonElement root) =>
         root.TryGetProperty("timestamp", out var value) && value.ValueKind == JsonValueKind.String
         && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
             ? at.ToUnixTimeMilliseconds()
             : null;
 
-    private static List<string> ReadTail(FileInfo file)
+    internal static List<string> ReadTail(FileInfo file)
     {
         using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var start = Math.Max(0, stream.Length - TailBytes);

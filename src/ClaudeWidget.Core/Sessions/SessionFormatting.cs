@@ -35,6 +35,7 @@ public static class SessionFormatting
             SessionKinds.Waiting => $"czeka {GetWaitSpan(session, nowMs)} · {LowerFirst(GetWaitReason(session))}",
             SessionKinds.Working => $"pracuje {detail}",
             SessionKinds.New => $"nowy wynik · {detail}",
+            SessionKinds.Lost => $"bez dostępu {detail}",
             _ => $"bezczynna {detail}",
         };
         var where = session.IsBackground ? $"{session.Project} · w tle" : session.Project;
