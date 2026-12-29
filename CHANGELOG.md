@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.14.0](https://github.com/DamianoCode/claude-widget/compare/v1.13.0...v1.14.0) (2026-12-29)
+
+
+### Nowe funkcje
+
+* karta „Co mnie ominęło” po powrocie do komputera ([7307c3d](https://github.com/DamianoCode/claude-widget/commit/7307c3d9e101be140dfbda5f9ac898dd816539a0))
+* karta „Co mnie ominęło” po powrocie do komputera ([4dcee40](https://github.com/DamianoCode/claude-widget/commit/4dcee40cd7008e194ba3ba115544fb8939c16ef6))
+* ustawienia odpowiadania i okno ustawień w zakładkach ([b5b6506](https://github.com/DamianoCode/claude-widget/commit/b5b6506eef4a5191b217e15363c143c6e5ef7d18))
+* ustawienia odpowiadania i okno ustawień w zakładkach ([28c8e18](https://github.com/DamianoCode/claude-widget/commit/28c8e181dcc17f0034353b24900010a92e46de19))
+
 ## [1.13.0](https://github.com/DamianoCode/claude-widget/compare/v1.12.1...v1.13.0) (2026-12-29)
 
 
