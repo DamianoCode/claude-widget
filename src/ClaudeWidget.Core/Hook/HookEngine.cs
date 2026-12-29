@@ -38,6 +38,7 @@ public static partial class HookEngine
         if (path is null) return;
 
         var eventName = GetString(input, "hook_event_name");
+        if (EndsQuestion(eventName, input)) JsonStore.Remove(paths.SessionFile(sessionId, SessionFileKind.Question));
         if (eventName == "SessionEnd")
         {
             JsonStore.Remove(paths.SessionFile(sessionId, SessionFileKind.State));
@@ -65,6 +66,18 @@ public static partial class HookEngine
         var transcript = GetString(input, "transcript_path") ?? previous?.TranscriptPath;
         JsonStore.Write(path, WithPlace(next, orca) with { Cwd = cwd, TranscriptPath = transcript, Pid = pid, UpdatedAt = nowMs }, StateJson.Default.SessionState);
     }
+
+    /// <summary>
+    /// Sesja ruszyła dalej, więc na jej pytanie już odpowiedziano (albo je porzucono) — hook <c>ask</c>
+    /// kończy wtedy czekanie. Zdarzenia podagentów pracujących w tle o pytaniu nic nie mówią.
+    /// </summary>
+    private static bool EndsQuestion(string? eventName, JsonElement input) => eventName switch
+    {
+        "SessionStart" or "SessionEnd" or "UserPromptSubmit" => true,
+        "PostToolUse" or "PostToolUseFailure" or "PermissionDenied" => GetString(input, "tool_name") == AskHook.ToolName,
+        "PostToolBatch" or "Stop" or "StopFailure" => string.IsNullOrEmpty(GetString(input, "agent_id")),
+        _ => false,
+    };
 
     private static OrcaPlace? PlaceOf(SessionState state) => OrcaPlace.From(state.OrcaSessionId, state.OrcaTerminal);
 

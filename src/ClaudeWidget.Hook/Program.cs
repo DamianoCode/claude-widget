@@ -15,6 +15,9 @@ switch (command)
     case "hook":
         RunHook();
         break;
+    case "ask":
+        RunAsk();
+        break;
     case "statusline":
         RunStatusLine();
         break;
@@ -46,6 +49,28 @@ static void RunHook()
     catch
     {
         // ignorowane celowo
+    }
+}
+
+// Pytanie Claude z wyborem opcji: czeka, aż odpowiesz w widżecie albo gdzie indziej (AskHook).
+static void RunAsk()
+{
+    try
+    {
+        var claude = ParentProcess.GetParentProcessId();
+        if (!IsAttended(claude) || ReadInput() is not { } input) return;
+        var paths = WidgetPaths.FromEnvironment();
+        if (ClaudeWidget.Core.Settings.WidgetConfigStore.Read(paths.ConfigFile) is { QuestionsOn: false }) return;
+
+        using var parent = System.Diagnostics.Process.GetProcessById(claude);
+        var decision = AskHook.Run(paths, input, Environment.ProcessId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), () => !parent.WaitForExit(250));
+        if (decision is null) return;
+        using var stdout = Console.OpenStandardOutput();
+        stdout.Write(decision);
+    }
+    catch
+    {
+        // ignorowane celowo — pytanie nadal czeka w Claude Code
     }
 }
 

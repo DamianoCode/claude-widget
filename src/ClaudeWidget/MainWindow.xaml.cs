@@ -144,6 +144,7 @@ public partial class MainWindow : Window, ISettingsHost
         _rowActions = new SessionRowActions(OnRowClicked, ExpandReply, HideSession, EndSession, open => _rowMenuOpen = open)
         {
             CanReply = CanReply,
+            CanAnswer = CanAnswer,
             ClickReplies = ClickReplies,
         };
 
@@ -836,7 +837,7 @@ public partial class MainWindow : Window, ISettingsHost
             if (File.Exists(_paths.ConfigFile)) WidgetLog.Write(_paths, "ustawienia: nie da się odczytać widget-config.json");
             return;
         }
-        if (loaded.WithoutPlacement() == _config.WithoutPlacement()) return;
+        if (loaded.SameSettings(_config)) return;
         ApplyConfig(loaded with
         {
             Left = _config.Left,
@@ -1533,7 +1534,7 @@ public partial class MainWindow : Window, ISettingsHost
         };
         _hoverTimer.Tick += (_, _) =>
         {
-            if (!_pinned && !_rowMenuOpen && _reply is null && !ActiveCard.IsMouseOver && !PanelBody.IsMouseOver) ClosePanel();
+            if (!_pinned && !_rowMenuOpen && _expanded is null && !ActiveCard.IsMouseOver && !PanelBody.IsMouseOver) ClosePanel();
         };
 
         _refreshTimer.Tick += (_, _) =>

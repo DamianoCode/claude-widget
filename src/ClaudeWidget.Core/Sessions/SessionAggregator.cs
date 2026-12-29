@@ -170,6 +170,7 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
                 ContextEstimated = context.Estimated,
                 Orca = Ide.OrcaPlace.From(state.OrcaSessionId, state.OrcaTerminal),
                 IsOrcaChat = isOrcaChat,
+                Question = kind == SessionKinds.Waiting ? QuestionOf(id, state) : null,
             });
         }
 
@@ -314,6 +315,16 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
         return snapshot.StartTimeMs is not long startMs || startMs <= updatedAt;
     }
 
+    // Odpowiedź odbiera czekający proces hooka — bez niego (np. zabity) nie miałaby dokąd trafić.
+    private Hook.PendingQuestion? QuestionOf(string id, SessionState state)
+    {
+        if (JsonStore.Read(paths.SessionFile(id, SessionFileKind.Question)!, Hook.QuestionJson.Default.PendingQuestion) is not { } question) return null;
+        // Pytanie i stan zapisują dwa hooki naraz, więc ich czasy nieco się różnią; starsze pytanie jest nieaktualne.
+        if (question.AskedAt < state.Since - 5000) return null;
+        return probe.Get(question.HookPid) is { } process && process.Name.StartsWith("ClaudeWidget", StringComparison.OrdinalIgnoreCase)
+            && !(process.StartTimeMs > question.AskedAt) ? question : null;
+    }
+
     // Rodzic procesu sesji, która może być czatem Orca; null, gdy na pewno nim nie jest albo nie wiadomo.
     private ParentSnapshot? ChatParent(SessionState state) =>
         state is { OrcaSessionId: not null, OrcaTerminal: null, Pid: int pid } ? probe.GetParent(pid) : null;
@@ -343,6 +354,8 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
 
         JsonStore.Remove(currentPath);
         JsonStore.Remove(paths.SessionFile(id, SessionFileKind.Usage));
+        JsonStore.Remove(paths.SessionFile(id, SessionFileKind.Question));
+        JsonStore.Remove(paths.SessionFile(id, SessionFileKind.Answer));
         if (state.Pid is int pid) SessionClosed?.Invoke(pid);
     }
 
@@ -386,6 +399,6 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
     [GeneratedRegex("^(claude|node)", RegexOptions.IgnoreCase)]
     private static partial Regex ClaudeOrNodeProcessName();
 
-    [GeneratedRegex(@"^(.+)\.(seen|usage)\.json$")]
+    [GeneratedRegex(@"^(.+)\.(seen|usage|question|answer)\.json$")]
     private static partial Regex OrphanMarkerFile();
 }

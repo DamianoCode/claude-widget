@@ -168,11 +168,14 @@ public static partial class ClaudeSettings
             {
                 ["type"] = "command",
                 ["command"] = hookExePath,
-                ["args"] = new JsonArray("hook"),
-                ["timeout"] = 5,
+                ["args"] = new JsonArray(spec.Command),
+                ["timeout"] = spec.TimeoutSeconds,
             };
             if (spec.Async) hookEntry["async"] = true;
-            AddNode(groups, new JsonObject { ["hooks"] = new JsonArray(hookEntry) });
+            var group = new JsonObject();
+            if (spec.Matcher is not null) group["matcher"] = spec.Matcher;
+            group["hooks"] = new JsonArray(hookEntry);
+            AddNode(groups, group);
         }
         var exePath = statusLineExePath ?? hookExePath;
         var relayPath = Normalize(Path.Combine(Path.GetDirectoryName(exePath) ?? string.Empty, RelayExeName));

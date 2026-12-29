@@ -151,6 +151,8 @@ pojawi się następna. Karta pamięta tylko to, co widżet widział, więc nic n
 - **głośność** dźwięków,
 - **powtórzenia** — jak często seria próśb o zgodę w jednej sesji może grać dźwięk (domyślnie raz na 15 s),
 - **wyciszenie** na czas,
+- **pytania Claude** — czy odpowiadać na nie z widżetu,
+- **podpowiedzi** nad polem odpowiedzi — do pięciu, każda w osobnej linii,
 - **odpowiadanie** czatom Orca — czy w ogóle, czy klik w nowy wynik rozwija odpowiedź, czy otwiera Orkę,
   i czy wysyła Enter, czy Ctrl+Enter,
 - **po powrocie** — czy pokazywać, co Cię ominęło, i po jakim czasie bez ruchu uznać, że Cię nie ma,
@@ -179,6 +181,8 @@ też poprawić ręcznie — widżet wczytuje zmiany na bieżąco:
   "replies": true,
   "replyClick": "open",
   "replySend": "ctrlEnter",
+  "questions": true,
+  "replyHints": ["Tak, ", "Scal", "Zrób commit i PR"],
   "awaySummary": true,
   "awayMinutes": 10
 }
@@ -218,8 +222,13 @@ ostatnią odpowiedź Claude i pole na Twoją. **Enter** wysyła (w ustawieniach 
 (niewysłany tekst czeka do zamknięcia widżetu), a „Otwórz w Orce” przenosi do Orki. Do czatu, który
 pracuje albo stoi, napiszesz z menu pod prawym przyciskiem myszy („Odpowiedz…”); wiadomość do
 pracującego czeka w kolejce za bieżącą turą. Gdy nie wiadomo, czy wiadomość doszła, widżet mówi to
-wprost i sam jej nie powtarza. Na pytania i prośby o zgodę odpowiadasz w Orce — jej CLI tego nie umie —
-ale całe pytanie widać w panelu. Sesje w terminalu dalej tylko się otwierają.
+wprost i sam jej nie powtarza. Nad polem stoją podpowiedzi („Tak, ”, „Scal”…): klik tylko wpisuje tekst,
+a listę zmienisz w ustawieniach. Wyniki sesji w terminalu dalej tylko się otwierają.
+
+**Pytania z opcjami.** Gdy Claude pyta o wybór, kliknięcie czerwonej sesji pokazuje jego pytania
+z opcjami — jedną albo kilkoma do zaznaczenia — i polem na własną odpowiedź. Działa to w czatach Orca
+i w terminalu. To samo pytanie wisi cały czas w Orce albo terminalu; liczy się odpowiedź, która
+przyjdzie pierwsza. Prośby o zgodę na polecenia zatwierdzasz tylko w oknie sesji.
 
 Gdy czatu nie ma już w Orce, a jego proces nadal działa (np. po awarii Orki), sesja nie zapala
 żadnego światła, a w panelu ma opis „bez dostępu” i dwa przyciski: **Zakończ sesję** (kończy proces;
@@ -235,6 +244,9 @@ Gdy Orca nie odpowiada, zostaje samo wyciągnięte okno, a przyczyna trafia do `
   o zgodę, koniec tury, błąd, koniec sesji) i zapisuje stan sesji w
   `~\.claude\widget\state\<sesja>.state.json`. To mały program skompilowany z góry (Native AOT),
   więc startuje w kilkadziesiąt milisekund i nie potrzebuje Node ani runtime .NET.
+- `ClaudeWidgetHook.exe ask` uruchamia się przy pytaniu z opcjami (AskUserQuestion). Zapisuje je
+  w `<sesja>.question.json` i czeka na `<sesja>.answer.json` z widżetu, a potem oddaje odpowiedź
+  Claude Code. Kończy się sam, gdy odpowiesz gdzie indziej albo sesja się zamknie.
 - `ClaudeWidgetHook.exe statusline` to jednocześnie linia statusu w terminalu i źródło danych
   o kontekście sesji oraz limitach konta (`<sesja>.usage.json`, `limits.json`). Zapamiętuje też
   rozmiar okna kontekstu każdego modelu (`context-windows.json`).

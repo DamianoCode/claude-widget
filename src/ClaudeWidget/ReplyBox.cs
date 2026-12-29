@@ -9,13 +9,10 @@ using ClaudeWidget.Core.Ide;
 namespace ClaudeWidget;
 
 /// <summary>
-/// Rozwinięty wiersz czatu Orca: nagłówek sesji, ostatnia odpowiedź Claude i pole na Twoją. Nagłówek
-/// podmienia się przy każdej zmianie sesji, a reszta zostaje w miejscu — przebudowa zabrałaby w połowie
-/// zdania kursor i tekst.
+/// Rozwinięty wiersz czatu Orca: nagłówek sesji, ostatnia odpowiedź Claude i pole na Twoją.
 /// </summary>
-public sealed class ReplyBox
+public sealed class ReplyBox : ExpandedRow
 {
-    private readonly ContentControl _header = new() { Focusable = false };
     private readonly TextBlock _last = new() { FontSize = 12.5, LineHeight = 18.5, Foreground = Brushes.Brush("#DCDCDC"), TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { FontSize = 12, Foreground = Brushes.Brush("#FF9B92"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
     private readonly TextBlock _placeholder = new() { Text = "Odpowiedz…", FontSize = 13, Foreground = Brushes.Brush("#9A9A9A"), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
@@ -63,9 +60,9 @@ public sealed class ReplyBox
 
     private bool _busy;
 
-    public ReplyBox(string sessionId, string draft, string preview, Action<string> send, Action collapse, Action openInOrca)
+    public ReplyBox(string sessionId, string draft, string preview, IReadOnlyList<string> hints, Action<string> send, Action collapse, Action openInOrca)
+        : base(sessionId)
     {
-        SessionId = sessionId;
         _last.Text = preview;
         _input.Text = draft;
         _input.CaretIndex = draft.Length;
@@ -118,23 +115,16 @@ public sealed class ReplyBox
 
         var body = new StackPanel { Margin = new Thickness(10, 0, 10, 10) };
         body.Children.Add(new ScrollViewer { Content = _last, MaxHeight = 150, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 2, 0, 10), Focusable = false });
+        if (hints.Count > 0) body.Children.Add(Hints(hints));
         body.Children.Add(frame);
         body.Children.Add(_error);
         body.Children.Add(foot);
 
-        var content = new StackPanel();
-        content.Children.Add(_header);
-        content.Children.Add(body);
-        Root = new Border { Background = Brushes.Brush("#14FFFFFF"), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 2), Child = content };
-        Root.Resources.Add(typeof(ScrollBar), ThinScrollBar);
-        if (SystemParameters.ClientAreaAnimation)
-        {
-            body.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
-        }
+        SetBody(body, "#14FFFFFF");
         UpdateSend();
     }
 
-    public string SessionId { get; }
+    public override bool HasInput => Draft.Trim().Length > 0;
 
     /// <summary>Wysyła Ctrl+Enter, a sam Enter dodaje linię; bez tego odwrotnie, a linię dodaje Shift+Enter.</summary>
     public bool SendsWithCtrlEnter
@@ -147,11 +137,7 @@ public sealed class ReplyBox
         }
     }
 
-    public Border Root { get; }
-
     public string Draft => _input.Text;
-
-    public void SetHeader(FrameworkElement header) => _header.Content = header;
 
     public void SetLastReply(string text) => _last.Text = text;
 
@@ -168,7 +154,38 @@ public sealed class ReplyBox
         UpdateSend();
     }
 
-    public void Focus() => Keyboard.Focus(_input);
+    public override void Focus() => Keyboard.Focus(_input);
+
+    // Podpowiedź tylko wpisuje tekst: „Scal” wysłane przypadkowym kliknięciem trudno cofnąć.
+    private WrapPanel Hints(IReadOnlyList<string> hints)
+    {
+        var panel = new WrapPanel { Margin = new Thickness(0, 0, 0, 5) };
+        foreach (var hint in hints)
+        {
+            var chip = new Border
+            {
+                Background = Brushes.Brush("#1FFFFFFF"),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(10, 1, 10, 3),
+                Margin = new Thickness(0, 0, 6, 4),
+                Cursor = Cursors.Hand,
+                Child = new TextBlock { Text = hint.Trim(), FontSize = 12, Foreground = Brushes.Brush("#E6E6E6"), MaxWidth = 240, TextTrimming = TextTrimming.CharacterEllipsis },
+            };
+            chip.MouseEnter += (_, _) => chip.Background = Brushes.Brush("#38FFFFFF");
+            chip.MouseLeave += (_, _) => chip.Background = Brushes.Brush("#1FFFFFFF");
+            chip.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                if (_busy) return;
+                var before = _input.Text.TrimEnd();
+                _input.Text = before.Length == 0 ? hint : $"{before} {hint}";
+                _input.CaretIndex = _input.Text.Length;
+                Focus();
+            };
+            panel.Children.Add(chip);
+        }
+        return panel;
+    }
 
     private void UpdateSend()
     {

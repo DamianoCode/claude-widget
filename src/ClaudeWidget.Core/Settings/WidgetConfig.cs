@@ -75,6 +75,16 @@ public sealed record WidgetConfig
     /// <summary>Czym wysyła się odpowiedź: <c>enter</c> (domyślnie) albo <c>ctrlEnter</c>.</summary>
     public string? ReplySend { get; init; }
 
+    /// <summary>Odpowiadanie z panelu na pytania Claude (AskUserQuestion); brak wpisu = włączone.</summary>
+    public bool? Questions { get; init; }
+
+    /// <summary>Podpowiedzi nad polem odpowiedzi; klik wpisuje tekst. Brak wpisu = domyślne, pusta lista = żadnych.</summary>
+    public List<string>? ReplyHints { get; init; }
+
+    [JsonIgnore] public bool QuestionsOn => Questions ?? true;
+
+    [JsonIgnore] public IReadOnlyList<string> ReplyHintTexts => ReplyHints is null ? ReplyOptions.DefaultHints : ReplyOptions.CleanHints(ReplyHints);
+
     /// <summary>Karta „Co mnie ominęło” po powrocie do komputera; brak wpisu = włączona.</summary>
     public bool? AwaySummary { get; init; }
 
@@ -111,6 +121,11 @@ public sealed record WidgetConfig
 
     public bool IsMuted(long nowMs) => MutedUntil is long until && until > nowMs;
 
+    /// <summary>Czy różni je najwyżej położenie i rozmiar okna.</summary>
+    public bool SameSettings(WidgetConfig other) =>
+        WithoutPlacement() with { ReplyHints = null } == other.WithoutPlacement() with { ReplyHints = null }
+        && ReplyHintTexts.SequenceEqual(other.ReplyHintTexts);
+
     /// <summary>Te same ustawienia bez położenia i rozmiaru okna — do porównania po ręcznej zmianie pliku.</summary>
     public WidgetConfig WithoutPlacement() => this with { Left = null, Top = null, Size = null, Dock = null, DockAnchor = null };
 }
@@ -123,6 +138,14 @@ public static class ReplyOptions
     public const string Enter = "enter";
     public const string CtrlEnter = "ctrlEnter";
 
+    public const int MaxHints = 5;
+
+    /// <summary>Spacja na końcu zostaje: po „Tak, ” pisze się dalej.</summary>
+    public static readonly IReadOnlyList<string> DefaultHints = ["Tak, ", "Scal", "Zrób commit i PR"];
+
+    public static List<string> CleanHints(IEnumerable<string?> hints) =>
+        hints.OfType<string>().Select(hint => hint.ReplaceLineEndings("").TrimStart()).Where(hint => hint.Trim().Length > 0).Distinct().Take(MaxHints).ToList();
+
     internal static bool Is(string? value, string option) => string.Equals(value?.Trim(), option, StringComparison.OrdinalIgnoreCase);
 }
 
@@ -133,8 +156,14 @@ public sealed partial class WidgetConfigJson : JsonSerializerContext;
 
 public static class WidgetConfigStore
 {
+    // Plik poprawia się też ręcznie, więc polskie litery zostają literami zamiast \uXXXX.
+    private static readonly WidgetConfigJson Readable = new(new System.Text.Json.JsonSerializerOptions(WidgetConfigJson.Default.Options)
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    });
+
     /// <summary>Ustawienia albo null, gdy pliku nie ma, jest zajęty albo nie jest poprawnym JSON-em.</summary>
     public static WidgetConfig? Read(string path) => JsonStore.Read(path, WidgetConfigJson.Default.WidgetConfig);
 
-    public static void Write(string path, WidgetConfig config) => JsonStore.Write(path, config, WidgetConfigJson.Default.WidgetConfig);
+    public static void Write(string path, WidgetConfig config) => JsonStore.Write(path, config, Readable.WidgetConfig);
 }

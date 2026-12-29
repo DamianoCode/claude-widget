@@ -14,10 +14,18 @@ public partial class MainWindow
 
     // Wiadomość, o której nie wiadomo, czy doszła: ten sam tekst idzie z numerem poprzedniej próby.
     private readonly Dictionary<string, (string Text, string RequestId)> _uncertain = [];
-    private ReplyBox? _reply;
+    private ExpandedRow? _expanded;
+
+    private ReplyBox? _reply => _expanded as ReplyBox;
+
+    // Odpowiedź na pytanie zapisana dla czekającego hooka — dopóki sesja nie ruszy.
+    private readonly Dictionary<string, (string QuestionId, long At)> _answered = [];
+    private readonly HashSet<string> _lostAnswers = [];
+    private const long AnswerWaitMs = 10_000;
 
     private IReadOnlyList<SessionInfo> ApplySentReplies(IReadOnlyList<SessionInfo> sessions, long nowMs)
     {
+        if (_answered.Count > 0) sessions = SessionAggregator.Sort(sessions.Select(session => ApplyAnswer(session, nowMs)));
         if (_sentReplies.Count == 0) return sessions;
         var shown = new List<SessionInfo>(sessions.Count);
         foreach (var session in sessions)
@@ -36,6 +44,25 @@ public partial class MainWindow
         return SessionAggregator.Sort(shown);
     }
 
+    // Hook odbiera odpowiedź w ułamku sekundy, a stan sesji zmienia się dopiero z następnym zdarzeniem.
+    private SessionInfo ApplyAnswer(SessionInfo session, long nowMs)
+    {
+        if (!_answered.TryGetValue(session.Id, out var answer)) return session;
+        if (session.Kind != SessionKinds.Waiting || (session.Question is { } next && next.Id != answer.QuestionId))
+        {
+            _answered.Remove(session.Id);
+            return session;
+        }
+        if (nowMs - answer.At < AnswerWaitMs) return session with { Kind = SessionKinds.Working, Since = answer.At, Detail = "", Question = null };
+        _answered.Remove(session.Id);
+        _sentReplies.Remove(session.Id);
+        _lostAnswers.Add(answer.QuestionId);
+        WidgetLog.Write(_paths, $"odpowiedź na pytanie w {session.Id} nie została odebrana");
+        return session;
+    }
+
+    private bool CanAnswer(SessionInfo session) => _config.QuestionsOn && session.Question is not null;
+
     private bool CanReply(SessionInfo session) =>
         _config.RepliesOn && session is { IsOrcaChat: true, Kind: SessionKinds.New or SessionKinds.Idle or SessionKinds.Working };
 
@@ -44,6 +71,7 @@ public partial class MainWindow
     // Po zmianie ustawień wiersze i otwarte pole od razu robią to, co wybrano.
     private void ApplyReplyConfig(WidgetConfig config)
     {
+        if (_expanded is QuestionBox && !config.QuestionsOn) DropReply();
         if (_reply is { } reply)
         {
             if (config.RepliesOn) reply.SendsWithCtrlEnter = config.SendsWithCtrlEnter;
@@ -55,9 +83,50 @@ public partial class MainWindow
     // Klik w zielony czat rozwija odpowiedź; każda inna sesja dalej przenosi do swojego okna.
     private void OnRowClicked(SessionInfo session)
     {
-        if (_reply?.SessionId == session.Id) CollapseReply();
+        if (_expanded?.SessionId == session.Id) CollapseReply();
+        else if (CanAnswer(session)) ExpandQuestion(session);
         else if (ClickReplies(session)) ExpandReply(session);
         else OnSessionRowClicked(session);
+    }
+
+    private void ExpandQuestion(SessionInfo session) => Safely("pytanie", () =>
+    {
+        CollapseReply();
+        var question = new QuestionBox(
+            session.Id,
+            session.Question!,
+            _config.SendsWithCtrlEnter,
+            session.IsOrcaChat ? "Otwórz w Orce" : "Otwórz sesję",
+            (pending, answers) => Safely("odpowiedź na pytanie", () => SendAnswer(session, pending, answers)),
+            CollapseReply,
+            () => OnSessionRowClicked(session));
+        if (_lostAnswers.Contains(question.QuestionId)) question.SetError("Poprzednia odpowiedź nie doszła. Jeśli to się powtórzy, odpowiedz w oknie sesji.");
+        ShowExpanded(question);
+    });
+
+    private void SendAnswer(SessionInfo session, Core.Hook.PendingQuestion pending, Dictionary<string, string> answers)
+    {
+        // Mogłeś w tej samej chwili odpowiedzieć w Orce albo terminalu — wtedy nie ma już na co odpowiadać.
+        if (_sessions.FirstOrDefault(s => s.Id == session.Id)?.Question?.Id != pending.Id)
+        {
+            CollapseReply();
+            return;
+        }
+        var now = NowMs();
+        JsonStore.Write(_paths.SessionFile(session.Id, SessionFileKind.Answer)!, new Core.Hook.QuestionAnswer { Id = pending.Id, Answers = answers }, Core.Hook.QuestionJson.Default.QuestionAnswer);
+        _answered[session.Id] = (pending.Id, now);
+        _sentReplies[session.Id] = new SentReply(string.Join(" · ", answers.Values), now, Started: true);
+        CollapseReply();
+    }
+
+    private void ShowExpanded(ExpandedRow row)
+    {
+        _expanded = row;
+        _panelSignature = "";
+        UpdateView();
+        // Panel to Popup, który sam nie bierze fokusu — bez aktywnego okna klawiatura pisałaby gdzie indziej.
+        Activate();
+        Dispatcher.BeginInvoke(row.Focus, System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private void ExpandReply(SessionInfo session) => Safely("odpowiadanie", () =>
@@ -67,24 +136,20 @@ public partial class MainWindow
             session.Id,
             _drafts.GetValueOrDefault(session.Id, ""),
             session.Summary.Length > 0 ? session.Summary : "Wczytuję ostatnią odpowiedź…",
+            _config.ReplyHintTexts,
             text => _ = Safely2("wysyłanie odpowiedzi", () => SendReplyAsync(session, text)),
             CollapseReply,
             () => OnSessionRowClicked(session))
         {
             SendsWithCtrlEnter = _config.SendsWithCtrlEnter,
         };
-        _reply = reply;
-        _panelSignature = "";
-        UpdateView();
-        // Panel to Popup, który sam nie bierze fokusu — bez aktywnego okna klawiatura pisałaby gdzie indziej.
-        Activate();
-        Dispatcher.BeginInvoke(reply.Focus, System.Windows.Threading.DispatcherPriority.Input);
+        ShowExpanded(reply);
         _ = Safely2("ostatnia odpowiedź", () => LoadLastReplyAsync(reply, session));
     });
 
     private void CollapseReply()
     {
-        if (_reply is null) return;
+        if (_expanded is null) return;
         DropReply();
         _panelSignature = "";
         Safely("odświeżanie", UpdateView);
@@ -93,7 +158,7 @@ public partial class MainWindow
     private void DropReply()
     {
         if (_reply is { } reply) KeepDraft(reply);
-        _reply = null;
+        _expanded = null;
     }
 
     // Niewysłany tekst czeka na następne rozwinięcie.
@@ -152,7 +217,7 @@ public partial class MainWindow
         _drafts.Remove(session.Id);
         _sentReplies[session.Id] = new SentReply(text, sentAt);
         SetSeen(session.Id);
-        if (_reply == reply) _reply = null;
+        if (_expanded == reply) _expanded = null;
         _panelSignature = "";
         UpdateView();
     }
@@ -164,7 +229,7 @@ public partial class MainWindow
         var signature = string.Join('\n', rows.Select(row =>
         {
             var s = row.Session;
-            return $"{s.Id}|{s.Kind}|{row.Meta ?? SessionFormatting.GetSessionMeta(s, nowMs)}|{row.Inert}|{s.Name}|{s.ContextPct:0}|{s.ContextPct >= 80}|{s.ContextEstimated}|{SessionFormatting.GetContextNote(s)}|{s.Summary}|{s.IsOrcaChat}|{s.Sent}|{s.SentQueued}";
+            return $"{s.Id}|{s.Kind}|{row.Meta ?? SessionFormatting.GetSessionMeta(s, nowMs)}|{row.Inert}|{s.Name}|{s.ContextPct:0}|{s.ContextPct >= 80}|{s.ContextEstimated}|{SessionFormatting.GetContextNote(s)}|{s.Summary}|{s.IsOrcaChat}|{s.Sent}|{s.SentQueued}|{s.Question?.Id}";
         }));
         if (signature == _panelSignature) return;
         _panelSignature = signature;
@@ -176,20 +241,22 @@ public partial class MainWindow
     // fokus w połowie pisania — a pozostałe układa się wokół niego.
     private void RebuildRows(System.Windows.Controls.UIElementCollection children, IReadOnlyList<SessionRow> rows, long nowMs)
     {
-        if (_reply is { } gone && !rows.Any(r => r.Session.Id == gone.SessionId && !r.Inert && r.Session.Kind != SessionKinds.Lost)) DropReply();
+        if (_expanded is { } gone && !rows.Any(r => r.Session.Id == gone.SessionId && !r.Inert && r.Session.Kind != SessionKinds.Lost
+            // Odpowiedziano gdzie indziej albo padło następne pytanie.
+            && (gone is not QuestionBox asked || r.Session.Question?.Id == asked.QuestionId))) DropReply();
         for (var i = children.Count - 1; i >= 0; i--)
         {
-            if (children[i] != _reply?.Root) children.RemoveAt(i);
+            if (children[i] != _expanded?.Root) children.RemoveAt(i);
         }
-        var placed = _reply is null || children.Count == 0;
+        var placed = _expanded is null || children.Count == 0;
         var before = 0;
         foreach (var (session, meta, inert) in rows)
         {
-            var row = SessionRowFactory.Create(session, nowMs, _rowStyle, _waitingRowStyle, _rowActions, expanded: _reply?.SessionId == session.Id, meta, inert);
-            if (_reply?.SessionId == session.Id)
+            var row = SessionRowFactory.Create(session, nowMs, _rowStyle, _waitingRowStyle, _rowActions, expanded: _expanded?.SessionId == session.Id, meta, inert);
+            if (_expanded?.SessionId == session.Id)
             {
-                _reply.SetHeader(row);
-                if (placed) children.Add(_reply.Root);
+                _expanded.SetHeader(row);
+                if (placed) children.Add(_expanded.Root);
                 placed = true;
             }
             else if (placed) children.Add(row);
@@ -200,6 +267,6 @@ public partial class MainWindow
     // Klik poza widżetem zwija puste pole; z tekstem zostaje, żeby dało się coś sprawdzić i dokończyć.
     private void OnWindowDeactivated(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
     {
-        if (_reply is { } reply && reply.Draft.Trim().Length == 0 && ForegroundNow().Pid != Environment.ProcessId) CollapseReply();
+        if (_expanded is { HasInput: false } && ForegroundNow().Pid != Environment.ProcessId) CollapseReply();
     });
 }

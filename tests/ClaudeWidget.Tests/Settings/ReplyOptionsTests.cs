@@ -28,4 +28,22 @@ public sealed class ReplyOptionsTests
 
         Assert.Equal((on, minutes), (config.AwaySummaryOn, config.AwayIdleMinutes));
     }
+
+    [Fact]
+    public void Hints_are_cleaned_and_survive_a_readable_file()
+    {
+        using var dir = new TempDir();
+        var path = dir.File("widget-config.json");
+        var config = new WidgetConfig { ReplyHints = ReplyOptions.CleanHints(["  Tak, ", "", "Zrób PR\r", "Zrób PR", "a", "b", "c", "d"]) };
+        Assert.Equal(["Tak, ", "Zrób PR", "a", "b", "c"], config.ReplyHintTexts);
+
+        WidgetConfigStore.Write(path, config);
+
+        Assert.Contains("Zrób PR", File.ReadAllText(path));
+        Assert.True(WidgetConfigStore.Read(path)!.SameSettings(config));
+        Assert.False(config.SameSettings(config with { ReplyHints = [] }));
+        Assert.Equal(ReplyOptions.DefaultHints, new WidgetConfig().ReplyHintTexts);
+        Assert.Empty((config with { ReplyHints = [] }).ReplyHintTexts);
+        Assert.True(new WidgetConfig().QuestionsOn);
+    }
 }
