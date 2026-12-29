@@ -196,6 +196,14 @@ nowy wynik), a w panelu nazywają się tak jak w Orca: tytuł czatu, pod nim naz
 - sesja w terminalu Orca: Orca pokazuje dokładnie ten terminal,
 - czat Orca: Orca pokazuje workspace czatu. Konkretnej karty czatu CLI Orca jeszcze nie umie wybrać.
 
+**Odpowiadanie bez przełączania okien.** Kliknięcie czatu Orca z nowym wynikiem rozwija w panelu
+ostatnią odpowiedź Claude i pole na Twoją. **Enter** wysyła, **Shift+Enter** dodaje linię, **Esc** zwija
+(niewysłany tekst czeka do zamknięcia widżetu), a „Otwórz w Orce” przenosi do Orki. Do czatu, który
+pracuje albo stoi, napiszesz z menu pod prawym przyciskiem myszy („Odpowiedz…”); wiadomość do
+pracującego czeka w kolejce za bieżącą turą. Gdy nie wiadomo, czy wiadomość doszła, widżet mówi to
+wprost i sam jej nie powtarza. Na pytania i prośby o zgodę odpowiadasz w Orce — jej CLI tego nie umie —
+ale całe pytanie widać w panelu. Sesje w terminalu dalej tylko się otwierają.
+
 Gdy czatu nie ma już w Orce, a jego proces nadal działa (np. po awarii Orki), sesja nie zapala
 żadnego światła, a w panelu ma opis „bez dostępu” i dwa przyciski: **Zakończ sesję** (kończy proces;
 rozmowa zostaje na dysku) i **Ukryj**. Każdą inną sesję ukryjesz prawym przyciskiem myszy — wróci

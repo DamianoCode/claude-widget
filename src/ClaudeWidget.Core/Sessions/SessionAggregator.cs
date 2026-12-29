@@ -139,7 +139,10 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
                         break;
                 }
             }
-            if (IsLost(state, orcaMissing)) kind = SessionKinds.Lost;
+            var parent = ChatParent(state);
+            var isOrcaChat = parent?.Name?.Equals("Orca", StringComparison.OrdinalIgnoreCase) == true;
+            // Proces czatu bez okna: nie ma już Orca, która go prowadziła, albo ona nie ma już tego czatu.
+            if (parent is { Name: null } || (isOrcaChat && orcaMissing?.Contains(state.OrcaSessionId!) == true)) kind = SessionKinds.Lost;
             var project = ProjectOf(usage?.Project, state.Cwd);
             var name = !string.IsNullOrEmpty(usage?.Name) ? usage.Name : project;
             if (state.OrcaSessionId is { } orcaId && orcaLabels?.GetValueOrDefault(orcaId) is { } label)
@@ -166,6 +169,7 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
                 ContextSize = context.Size,
                 ContextEstimated = context.Estimated,
                 Orca = Ide.OrcaPlace.From(state.OrcaSessionId, state.OrcaTerminal),
+                IsOrcaChat = isOrcaChat,
             });
         }
 
@@ -174,11 +178,14 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
         _started.Retain(transcripts);
         _context.Retain(_contextTranscripts);
 
-        return sessions
-            .OrderByDescending(session => SessionKindCatalog.Kinds[session.Kind].Rank)
-            .ThenByDescending(session => session.Since)
-            .ToList();
+        return Sort(sessions);
     }
+
+    /// <summary>Pilniejsze pierwsze, przy remisie ta, która zmieniła stan najpóźniej.</summary>
+    public static IReadOnlyList<SessionInfo> Sort(IEnumerable<SessionInfo> sessions) => sessions
+        .OrderByDescending(session => SessionKindCatalog.Kinds[session.Kind].Rank)
+        .ThenByDescending(session => session.Since)
+        .ToList();
 
     /// <summary>
     /// Dokłada sesje z listy `claude agents --json`: sesje w tle, których hooki widżet pomija,
@@ -307,16 +314,9 @@ public sealed partial class SessionAggregator(WidgetPaths paths, IProcessProbe p
         return snapshot.StartTimeMs is not long startMs || startMs <= updatedAt;
     }
 
-    // Czat Orca, którego proces został bez okna: Orca już go nie ma na liście albo nie działa proces
-    // Orca, który go prowadził. Tylko czat uruchomiony wprost przez Orca — zmienne Orca dziedziczy też
-    // np. terminal w VS Code otwartym z czatu, a do niego da się wrócić.
-    private bool IsLost(SessionState state, IReadOnlySet<string>? orcaMissing)
-    {
-        if (state.OrcaSessionId is not { } chat || state.OrcaTerminal is not null || state.Pid is not int pid) return false;
-        if (probe.GetParent(pid) is not { } parent) return false;
-        return parent.Name is null
-            || (parent.Name.Equals("Orca", StringComparison.OrdinalIgnoreCase) && orcaMissing?.Contains(chat) == true);
-    }
+    // Rodzic procesu sesji, która może być czatem Orca; null, gdy na pewno nim nie jest albo nie wiadomo.
+    private ParentSnapshot? ChatParent(SessionState state) =>
+        state is { OrcaSessionId: not null, OrcaTerminal: null, Pid: int pid } ? probe.GetParent(pid) : null;
 
     /// <summary>
     /// PID procesu sesji, sprawdzony tuż przed użyciem (np. zakończeniem procesu), albo null, gdy sesja

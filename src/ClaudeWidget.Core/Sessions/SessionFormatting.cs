@@ -32,6 +32,8 @@ public static class SessionFormatting
         var detail = GetDetail(session, nowMs);
         var what = session.Kind switch
         {
+            // Samo pytanie ma w panelu osobną linię.
+            SessionKinds.Waiting when session.Detail.StartsWith("Pytanie: ", StringComparison.Ordinal) => $"czeka {GetWaitSpan(session, nowMs)} · pytanie",
             SessionKinds.Waiting => $"czeka {GetWaitSpan(session, nowMs)} · {LowerFirst(GetWaitReason(session))}",
             SessionKinds.Working => $"pracuje {detail}",
             SessionKinds.New => $"nowy wynik · {detail}",

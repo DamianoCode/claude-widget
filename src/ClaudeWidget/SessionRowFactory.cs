@@ -8,12 +8,12 @@ using ClaudeWidget.Core.Sessions;
 namespace ClaudeWidget;
 
 /// <summary>Co da się zrobić z wierszem sesji; <see cref="MenuOpen"/> — otwarto albo zamknięto jego menu.</summary>
-public sealed record SessionRowActions(Action<SessionInfo> Open, Action<SessionInfo> Hide, Action<SessionInfo> End, Action<bool> MenuOpen);
+public sealed record SessionRowActions(Action<SessionInfo> Open, Action<SessionInfo> Reply, Action<SessionInfo> Hide, Action<SessionInfo> End, Action<bool> MenuOpen);
 
 /// <summary>Buduje wiersz sesji w panelu: kropka, nazwa, opis, podgląd wyniku, pasek kontekstu. Port New-SessionRow.</summary>
 public static class SessionRowFactory
 {
-    public static Border Create(SessionInfo session, long nowMs, Style rowStyle, Style waitingRowStyle, SessionRowActions actions)
+    public static Border Create(SessionInfo session, long nowMs, Style rowStyle, Style waitingRowStyle, SessionRowActions actions, bool expanded = false)
     {
         var lost = session.Kind == SessionKinds.Lost;
         var row = new Border
@@ -31,6 +31,9 @@ public static class SessionRowFactory
                     ? $"{SessionFormatting.GetDetail(session, nowMs)}\n\nKliknij, aby przejść do terminala tej sesji."
                     : "Kliknij, aby przejść do terminala tej sesji.",
         };
+        if (session is { Kind: SessionKinds.New, IsOrcaChat: true }) row.ToolTip = expanded ? null : "Kliknij, aby przeczytać i odpowiedzieć.";
+        // Rozwinięty wiersz jest nagłówkiem większego pola, które ma już swoje tło.
+        if (expanded) row.Background = System.Windows.Media.Brushes.Transparent;
         if (lost) row.Cursor = System.Windows.Input.Cursors.Arrow;
         row.MouseLeftButtonUp += (_, e) =>
         {
@@ -39,7 +42,14 @@ public static class SessionRowFactory
         };
         var hide = new MenuItem { Header = "Ukryj, aż coś się w niej wydarzy" };
         hide.Click += (_, _) => actions.Hide(session);
-        row.ContextMenu = new ContextMenu { Items = { hide } };
+        row.ContextMenu = new ContextMenu();
+        if (session.IsOrcaChat && !expanded && session.Kind is SessionKinds.New or SessionKinds.Idle or SessionKinds.Working)
+        {
+            var reply = new MenuItem { Header = "Odpowiedz…" };
+            reply.Click += (_, _) => actions.Reply(session);
+            row.ContextMenu.Items.Add(reply);
+        }
+        row.ContextMenu.Items.Add(hide);
         row.ContextMenu.Opened += (_, _) => actions.MenuOpen(true);
         row.ContextMenu.Closed += (_, _) => actions.MenuOpen(false);
 
@@ -89,18 +99,18 @@ public static class SessionRowFactory
             texts.Children.Add(choices);
         }
         // Podgląd nowego wyniku: pierwsze zdanie odpowiedzi, żeby ocenić, czy przełączać się od razu.
-        if (session.Kind == SessionKinds.New && session.Summary.Length > 0)
+        if (session.Sent is { } sent)
         {
-            texts.Children.Add(new TextBlock
-            {
-                Text = session.Summary,
-                FontSize = 11.5,
-                Foreground = Brushes.Brush("#8A8A8A"),
-                TextWrapping = TextWrapping.Wrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxHeight = 32,
-                Margin = new Thickness(0, 3, 0, 0),
-            });
+            texts.Children.Add(Note($"{(session.SentQueued ? "W kolejce" : "Ty")}: „{sent.ReplaceLineEndings(" ")}”", "#C8C8C8", 32));
+        }
+        // Pytanie w całości: po nim widać, czy trzeba przerwać to, co robisz.
+        else if (session.Kind == SessionKinds.Waiting && session.Detail.StartsWith("Pytanie: ", StringComparison.Ordinal))
+        {
+            texts.Children.Add(Note(session.Detail["Pytanie: ".Length..], "#DCDCDC", 80));
+        }
+        else if (session.Kind == SessionKinds.New && session.Summary.Length > 0 && !expanded)
+        {
+            texts.Children.Add(Note(session.Summary, "#8A8A8A", 32));
         }
         Grid.SetColumn(texts, 1);
 
@@ -128,6 +138,17 @@ public static class SessionRowFactory
         row.Child = grid;
         return row;
     }
+
+    private static TextBlock Note(string text, string color, double maxHeight) => new()
+    {
+        Text = text,
+        FontSize = 11.5,
+        Foreground = Brushes.Brush(color),
+        TextWrapping = TextWrapping.Wrap,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        MaxHeight = maxHeight,
+        Margin = new Thickness(0, 3, 0, 0),
+    };
 
     // Zaokrąglona pastylka jak przełącznik limitów w tym samym panelu.
     private static Border Choice(string text, Action onClick)

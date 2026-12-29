@@ -46,4 +46,17 @@ public sealed record SessionInfo
 
     /// <summary>Miejsce sesji w Orca (terminal albo czat); null, gdy sesji nie uruchomiła Orca.</summary>
     public Ide.OrcaPlace? Orca { get; init; }
+
+    /// <summary>
+    /// Czat uruchomiony wprost przez Orca, więc można do niego napisać. Sam identyfikator w
+    /// <see cref="Orca"/> nie wystarcza: dziedziczy go też np. terminal w VS Code otwartym z czatu,
+    /// a wiadomość trafiłaby wtedy do cudzej rozmowy.
+    /// </summary>
+    public bool IsOrcaChat { get; init; }
+
+    /// <summary>Odpowiedź wysłana z widżetu, którą sesja się zajmuje (<see cref="SentReply"/>).</summary>
+    public string? Sent { get; init; }
+
+    /// <summary>Wysłana odpowiedź czeka jeszcze na koniec bieżącej tury.</summary>
+    public bool SentQueued { get; init; }
 }

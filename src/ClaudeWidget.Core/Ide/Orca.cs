@@ -54,6 +54,15 @@ public sealed record OrcaShowResult(OrcaShown Shown, IReadOnlyList<string> Error
 public sealed record OrcaReply(JsonElement? Result, string? Error)
 {
     public bool Ok => Error is null;
+
+    /// <summary>
+    /// Mimo błędu polecenie mogło zadziałać: Orca nie zdążyła odpowiedzieć albo zgubiła odpowiedź.
+    /// Takiego polecenia nie wolno po cichu powtórzyć.
+    /// </summary>
+    public bool MayHaveTakenEffect { get; init; }
+
+    /// <summary>Numer polecenia z odpowiedzi o błędzie — z nim powtórzenie nie zadziała drugi raz.</summary>
+    public string? RequestId { get; init; }
 }
 
 public interface IOrcaCli
@@ -277,7 +286,7 @@ public sealed class OrcaCli(string executable) : IOrcaCli
         catch (OperationCanceledException)
         {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
-            return new OrcaReply(null, cancellationToken.IsCancellationRequested ? "przerwane" : "przekroczono limit czasu");
+            return new OrcaReply(null, cancellationToken.IsCancellationRequested ? "przerwane" : "przekroczono limit czasu") { MayHaveTakenEffect = true };
         }
         return Parse(stdout);
     }
@@ -294,15 +303,26 @@ public sealed class OrcaCli(string executable) : IOrcaCli
             {
                 return new OrcaReply(root.TryGetProperty("result", out var result) ? result.Clone() : null, null);
             }
+            // Zgubiona odpowiedź ma numer polecenia; „effectsApplied” albo „requestSent” false znaczy, że nic się nie stało.
+            string? requestId = null;
+            var applied = false;
+            if (root.TryGetProperty("error", out var failure) && failure.ValueKind == JsonValueKind.Object
+                && failure.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+            {
+                requestId = data.TryGetProperty("requestId", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
+                applied = data.TryGetProperty("effectsApplied", out var effects) ? effects.ValueKind == JsonValueKind.True
+                    : data.TryGetProperty("requestSent", out var wasSent) ? wasSent.ValueKind == JsonValueKind.True
+                    : requestId is not null;
+            }
             var code = root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object
                 && error.TryGetProperty("code", out var codeValue) && codeValue.ValueKind == JsonValueKind.String
                 ? codeValue.GetString()
                 : null;
-            return new OrcaReply(null, code ?? "nieznany błąd");
+            return new OrcaReply(null, code ?? "nieznany błąd") { MayHaveTakenEffect = applied, RequestId = requestId };
         }
         catch (JsonException)
         {
-            return new OrcaReply(null, "odpowiedź nie jest JSON-em");
+            return new OrcaReply(null, "odpowiedź nie jest JSON-em") { MayHaveTakenEffect = true };
         }
     }
 }
