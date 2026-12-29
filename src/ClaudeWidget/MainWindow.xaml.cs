@@ -298,6 +298,7 @@ public partial class MainWindow : Window, ISettingsHost
         {
             UpdatePanel(_sessions, LimitRows.Build(limits, serverLimits, nowMs, panel: true), measuredAt, limits?.Source, nowMs);
         }
+        else if (AwayPopup.IsOpen) UpdateAway(nowMs);
     }
 
     private void UpdatePanel(IReadOnlyList<SessionInfo> sessions, IReadOnlyList<LimitRow> limitRows, long? measuredAt, string? source, long nowMs)
@@ -306,19 +307,7 @@ public partial class MainWindow : Window, ISettingsHost
         PanelFreshness.Text = Formatting.GetFreshnessText(measuredAt, source);
         LimitModeText.Text = $"{LimitDisplay.Word(_config.LimitMode)} ⇅";
 
-        // Wiersze buduje się od nowa tylko, gdy zmieni się to, co pokazują — inaczej podświetlenie
-        // pod kursorem migałoby co sekundę.
-        var signature = string.Join('\n', sessions.Select(s =>
-            $"{s.Id}|{s.Kind}|{SessionFormatting.GetSessionMeta(s, nowMs)}|{s.Name}|{s.ContextPct:0}|{s.ContextPct >= 80}|{s.ContextEstimated}|{SessionFormatting.GetContextNote(s)}|{s.Summary}|{s.IsOrcaChat}|{s.Sent}|{s.SentQueued}"));
-        if (signature != _panelSignature)
-        {
-            _panelSignature = signature;
-            RebuildRows(sessions, nowMs);
-            if (sessions.Count == 0)
-            {
-                SessionList.Children.Add(new TextBlock { Text = "Brak otwartych sesji", FontSize = 12, Foreground = Brushes.Brush("#A6A6A6") });
-            }
-        }
+        ShowRows(SessionList.Children, sessions.Select(session => new SessionRow(session)).ToList(), nowMs);
         _panelLimits.Update(limitRows, _config.LimitMode);
     }
 
@@ -326,6 +315,7 @@ public partial class MainWindow : Window, ISettingsHost
     {
         await Safely2("przejście do terminala", () => ShowSessionTerminalAsync(session));
         ClosePanel();
+        CloseAway();
         Safely("odświeżanie", UpdateView);
     }
 
@@ -334,6 +324,7 @@ public partial class MainWindow : Window, ISettingsHost
     {
         var now = NowMs();
         JsonStore.Write(_paths.SessionFile(session.Id, SessionFileKind.Seen)!, new SeenMarker { SeenAt = now, DismissedAt = now }, StateJson.Default.SeenMarker);
+        ForgetAway(session.Id);
         UpdateView();
     });
 
@@ -602,6 +593,8 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void UpdateSeenByFocus(long nowMs)
     {
+        // Okno sesji na wierzchu niczego nie dowodzi, gdy nikt nie siedzi przed ekranem.
+        if (_awayTracker.IsAway) { _dwell.Clear(); return; }
         var fresh = _sessions.Where(s => s.Kind == SessionKinds.New && s.Pid != 0).ToList();
         if (fresh.Count == 0) { _dwell.Clear(); return; }
 
@@ -711,6 +704,7 @@ public partial class MainWindow : Window, ISettingsHost
         _soundsItem.IsChecked = _traySounds.Checked = config.SoundsOn;
         _notificationsItem.IsChecked = _trayNotifications.Checked = config.NotificationsOn;
         ApplyReplyConfig(config);
+        ApplyAwayConfig(config);
         UpdatePanelHint();
         UpdateMuteMenu();
         UpdateOpacity();
@@ -1192,7 +1186,7 @@ public partial class MainWindow : Window, ISettingsHost
     private void UpdateVisibility()
     {
         var hidden = _userHidden || _fullscreenHidden;
-        if (hidden && IsVisible) { ClosePanel(); Hide(); }
+        if (hidden && IsVisible) { ClosePanel(); CloseAway(); Hide(); }
         else if (!hidden && !IsVisible)
         {
             // Show nie zmienia kolejności okien — widżet wróciłby pod to, co w międzyczasie weszło na wierzch.
@@ -1245,6 +1239,7 @@ public partial class MainWindow : Window, ISettingsHost
     private void OpenPanel()
     {
         if (Panel.IsOpen) return;
+        CloseAway();
         _panelSignature = "";
         // Wyspa rozwija się razem z panelem; jej wysokość się nie zmienia, więc panel od razu stoi dobrze.
         if (ShowsIsland) SetIslandExpanded(true, animate: true);
@@ -1272,8 +1267,7 @@ public partial class MainWindow : Window, ISettingsHost
 
     private void ClosePanel(bool collapseIsland = true)
     {
-        if (_reply is { } reply) KeepDraft(reply);
-        _reply = null;
+        if (Panel.IsOpen) DropReply();
         _pinned = false;
         PanelBody.BorderBrush = Brushes.Brush("#14FFFFFF");
         Panel.IsOpen = false;
@@ -1524,6 +1518,7 @@ public partial class MainWindow : Window, ISettingsHost
         LocationChanged += (_, _) =>
         {
             RepositionPanel();
+            RepositionAway();
             UpdatePetLook();
         };
         DpiChanged += (_, _) => UpdatePetLook();
@@ -1533,7 +1528,8 @@ public partial class MainWindow : Window, ISettingsHost
         _openTimer.Tick += (_, _) =>
         {
             _openTimer.Stop();
-            if (ActiveCard.IsMouseOver) OpenPanel();
+            // Karta po powrocie zostaje, dopóki jej nie zamkniesz albo nie klikniesz widżetu.
+            if (ActiveCard.IsMouseOver && !AwayPopup.IsOpen) OpenPanel();
         };
         _hoverTimer.Tick += (_, _) =>
         {
@@ -1544,6 +1540,7 @@ public partial class MainWindow : Window, ISettingsHost
         {
             Safely("odświeżanie", UpdateView);
             Safely("pełny ekran", UpdateFullscreen);
+            Safely("powrót", TrackAway);
             Safely("przejrzenie", () => UpdateSeenByFocus(NowMs()));
             Safely("wyciszenie", () => ExpireMute(NowMs()));
         };
@@ -1649,6 +1646,7 @@ public partial class MainWindow : Window, ISettingsHost
         Safely("sprzątanie", () => _aggregator.CleanupOrphans());
         Safely("obserwacja katalogu", StartWatcher);
         Safely("obserwacja ustawień", StartConfigWatcher);
+        StartAway();
         _refreshTimer.Start();
         _agentsTimer.Start();
         _cleanupTimer.Start();
@@ -1669,6 +1667,7 @@ public partial class MainWindow : Window, ISettingsHost
         _configDebounce.Stop();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
+        StopAway();
         _limitsPoller?.Dispose();
         _watcher?.Dispose();
         _configWatcher?.Dispose();

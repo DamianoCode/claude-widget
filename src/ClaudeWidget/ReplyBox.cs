@@ -41,7 +41,7 @@ public sealed class ReplyBox
     };
 
     // Systemowy pasek przewijania jest jasny i szeroki — w ciemnym panelu zostaje sam cienki uchwyt.
-    private static readonly Style ThinScrollBar = (Style)XamlReader.Parse("""
+    internal static readonly Style ThinScrollBar = (Style)XamlReader.Parse("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ScrollBar">
           <Setter Property="Width" Value="8"/>
           <Setter Property="MinWidth" Value="8"/>

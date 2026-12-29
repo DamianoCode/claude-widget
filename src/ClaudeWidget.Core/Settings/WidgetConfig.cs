@@ -14,6 +14,7 @@ public sealed record WidgetConfig
     public const int DefaultSoundRepeatSeconds = 15;
     public const string DefaultHotkey = "Ctrl+Alt+K";
     public const int MinOpacity = 30;
+    public const int DefaultAwayMinutes = 10;
 
     public double? Left { get; init; }
 
@@ -73,6 +74,16 @@ public sealed record WidgetConfig
 
     /// <summary>Czym wysyła się odpowiedź: <c>enter</c> (domyślnie) albo <c>ctrlEnter</c>.</summary>
     public string? ReplySend { get; init; }
+
+    /// <summary>Karta „Co mnie ominęło” po powrocie do komputera; brak wpisu = włączona.</summary>
+    public bool? AwaySummary { get; init; }
+
+    /// <summary>Po ilu minutach bez myszy i klawiatury uznać, że Cię nie ma; 0 = tylko po zablokowaniu albo uśpieniu.</summary>
+    public int? AwayMinutes { get; init; }
+
+    [JsonIgnore] public bool AwaySummaryOn => AwaySummary ?? true;
+
+    [JsonIgnore] public int? AwayIdleMinutes => (AwayMinutes ?? DefaultAwayMinutes) is > 0 and var minutes ? Math.Min(minutes, 24 * 60) : null;
 
     [JsonIgnore] public bool RepliesOn => Replies ?? true;
 

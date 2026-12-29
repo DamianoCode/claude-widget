@@ -130,6 +130,16 @@
           <TextBlock x:Name="ReplyNote" Style="{StaticResource Note}" Margin="0,8,0,0"/>
         </StackPanel>
       </TabItem>
+      <TabItem Header="Po powrocie">
+        <StackPanel>
+          <TextBlock Text="Po powrocie" Style="{StaticResource Section}"/>
+          <CheckBox x:Name="AwayCheck" Content="Pokazuj, co mnie ominęło"/>
+          <TextBlock Text="Uznaj, że mnie nie ma" Margin="0,10,0,0"/>
+          <ComboBox x:Name="AwayCombo" AutomationProperties.Name="Uznaj, że mnie nie ma"/>
+          <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                     Text="Zablokowanie i uśpienie komputera liczą się od razu. Gdy nic się nie wydarzyło, karta się nie pokazuje."/>
+        </StackPanel>
+      </TabItem>
       <TabItem Header="Widżet">
         <StackPanel>
           <TextBlock Text="Widżet" Style="{StaticResource Section}"/>

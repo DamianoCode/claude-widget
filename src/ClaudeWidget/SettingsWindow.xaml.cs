@@ -31,7 +31,7 @@ public interface ISettingsHost
 }
 
 /// <summary>
-/// Okno ustawień w zakładkach: dźwięki (wybór pliku, głośność, powtórzenia), powiadomienia i wyciszenie, odpowiadanie, skrót,
+/// Okno ustawień w zakładkach: dźwięki (wybór pliku, głośność, powtórzenia), powiadomienia i wyciszenie, odpowiadanie, karta po powrocie, skrót,
 /// krycie i chowanie przy pełnym ekranie. Zmiany z menu albo z ręcznie poprawionego pliku
 /// przychodzą przez <see cref="Refresh"/>.
 /// </summary>
@@ -103,6 +103,9 @@ public partial class SettingsWindow : Window
                 .First(item => (string)item.Tag == config.PetSkinKey);
             LimitModeCombo.SelectedItem = LimitModeCombo.Items.OfType<ComboBoxItem>()
                 .First(item => (string)item.Tag == LimitDisplay.Key(config.LimitMode));
+            AwayCheck.IsChecked = config.AwaySummaryOn;
+            AwayCombo.IsEnabled = config.AwaySummaryOn;
+            FillAway(config.AwayIdleMinutes ?? 0);
             RepliesCheck.IsChecked = config.RepliesOn;
             // Przy wyłączonym odpowiadaniu wybór zostaje widoczny, żeby było wiadomo, co wróci po włączeniu.
             var opens = (config with { Replies = true }).ClickOpensReply;
@@ -124,6 +127,11 @@ public partial class SettingsWindow : Window
         SoundsCheck.Click += (_, _) => _host.UpdateConfig(c => c with { Sounds = SoundsCheck.IsChecked == true });
         NotificationsCheck.Click += (_, _) => _host.UpdateConfig(c => c with { Notifications = NotificationsCheck.IsChecked == true });
         FullscreenCheck.Click += (_, _) => _host.UpdateConfig(c => c with { HideOnFullscreen = FullscreenCheck.IsChecked == true });
+        AwayCheck.Click += (_, _) => Change(c => c with { AwaySummary = AwayCheck.IsChecked == true }, refresh: true);
+        AwayCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_loading && AwayCombo.SelectedItem is ComboBoxItem { Tag: int minutes }) _host.UpdateConfig(c => c with { AwayMinutes = minutes });
+        };
         RepliesCheck.Click += (_, _) => Change(c => c with { Replies = RepliesCheck.IsChecked == true }, refresh: true);
         ReplyClickCombo.SelectionChanged += (_, _) =>
         {
@@ -232,6 +240,19 @@ public partial class SettingsWindow : Window
         // Wybrany plik spoza listy dochodzi do niej jako „Plik: …”.
         Change(c => kind == AlertKind.Waiting ? c with { SoundWaiting = value } : c with { SoundDone = value }, refresh: tag == BrowseTag);
         _host.PreviewSound(kind, value);
+    }
+
+    private void FillAway(int minutes)
+    {
+        AwayCombo.Items.Clear();
+        int[] options = [5, 10, 30, 60];
+        // Wartość wpisana ręcznie w pliku też jest na liście; 0 (tylko blokada) stoi na końcu.
+        foreach (var value in options.Append(minutes).Distinct().Where(value => value > 0).Order().Append(0))
+        {
+            var item = new ComboBoxItem { Content = value == 0 ? "Tylko po zablokowaniu albo uśpieniu" : $"Po {value} min bez myszy i klawiatury", Tag = value };
+            AwayCombo.Items.Add(item);
+            if (value == minutes) AwayCombo.SelectedItem = item;
+        }
     }
 
     private void FillRepeat(int seconds)
